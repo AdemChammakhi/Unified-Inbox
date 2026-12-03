@@ -209,7 +209,7 @@ function dossierFields(extras) {
  *
  * @returns {Promise<Array<object>>} sorted by last contact, newest first
  */
-async function buildMessageRows({ platform, since }) {
+async function buildMessageRows({ platform, since, readDispatches }) {
   const platforms = platform
     ? [platform]
     : ["instagram", "facebook", "whatsapp", "email"];
@@ -302,8 +302,9 @@ async function buildMessageRows({ platform, since }) {
     personsByPlatform.get(p.platform).push(String(p.personId));
   }
   const freins = new Map(); // "<platform>:<personId>" -> frein
-  await Promise.all(
-    [...personsByPlatform].map(async ([plat, ids]) => {
+  const [openDispatches] = await Promise.all([
+    readDispatches(),
+    ...[...personsByPlatform].map(async ([plat, ids]) => {
       try {
         const got = await getFreins(plat, ids);
         for (const [id, frein] of got) freins.set(`${plat}:${id}`, frein);
@@ -315,9 +316,7 @@ async function buildMessageRows({ platform, since }) {
         );
       }
     }),
-  );
-
-  const openDispatches = await loadDispatches();
+  ]);
 
   // One clock for the whole sheet, so every row is judged at the same instant
   const now = new Date();
@@ -450,7 +449,7 @@ function phoneDisplay(digits) {
  * last call stands for both the last incoming and the last outgoing message
  * — Chaud right after the call, cooling with time like any lead.
  */
-async function buildCallRows({ since }) {
+async function buildCallRows({ since, readDispatches }) {
   const leads = await conversations.callLeads();
   if (leads.length === 0) return [];
 
@@ -462,7 +461,7 @@ async function buildCallRows({ since }) {
       "telephone",
       leads.map((l) => l.customerId).filter(Boolean),
     ).catch(() => new Map()),
-    loadDispatches(),
+    readDispatches(),
   ]);
   const now = new Date();
 
@@ -556,9 +555,11 @@ async function buildCallRows({ since }) {
 async function buildProspectRows({ platform, since }) {
   const wantCalls = !platform || platform === "telephone";
   const wantMessages = !platform || platform !== "telephone";
+  let dispatchLookup;
+  const readDispatches = () => (dispatchLookup ??= loadDispatches());
   const [messageRows, callRows] = await Promise.all([
-    wantMessages ? buildMessageRows({ platform, since }) : [],
-    wantCalls ? buildCallRows({ since }) : [],
+    wantMessages ? buildMessageRows({ platform, since, readDispatches }) : [],
+    wantCalls ? buildCallRows({ since, readDispatches }) : [],
   ]);
   const rows = [...messageRows, ...callRows];
   rows.sort((a, b) => new Date(b.lastContact) - new Date(a.lastContact));

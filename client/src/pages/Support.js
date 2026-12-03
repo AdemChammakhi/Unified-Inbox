@@ -3,7 +3,7 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
-import { LifeBuoy, Plus, RefreshCw, Paperclip, Send } from "lucide-react";
+import { ArrowLeft, LifeBuoy, Plus, RefreshCw, Paperclip, Send } from "lucide-react";
 import { compressImage, formatBytes } from "../utils/compressImage";
 
 /**
@@ -16,18 +16,18 @@ import { compressImage, formatBytes } from "../utils/compressImage";
  */
 
 const STATUS_META = {
-  OPEN: { label: "Open", color: "var(--accent)" },
-  IN_PROGRESS: { label: "In progress", color: "var(--info)" },
-  WAITING_ON_REPORTER: { label: "Needs your reply", color: "var(--warning)" },
-  RESOLVED: { label: "Resolved", color: "var(--success)" },
-  CLOSED: { label: "Closed", color: "var(--text-muted)" },
+  OPEN: { label: "Ouvert", color: "var(--accent)" },
+  IN_PROGRESS: { label: "En cours", color: "var(--info)" },
+  WAITING_ON_REPORTER: { label: "Réponse attendue", color: "var(--warning)" },
+  RESOLVED: { label: "Résolu", color: "var(--success)" },
+  CLOSED: { label: "Fermé", color: "var(--text-muted)" },
 };
 
 const PRIORITY_META = {
-  LOW: { label: "Low", color: "var(--text-muted)" },
-  MEDIUM: { label: "Medium", color: "var(--info)" },
-  HIGH: { label: "High", color: "var(--warning)" },
-  CRITICAL: { label: "Critical", color: "var(--danger)" },
+  LOW: { label: "Faible", color: "var(--text-muted)" },
+  MEDIUM: { label: "Normale", color: "var(--info)" },
+  HIGH: { label: "Haute", color: "var(--warning)" },
+  CRITICAL: { label: "Critique", color: "var(--danger)" },
 };
 
 const MAX_SCREENSHOTS = 4;
@@ -36,10 +36,10 @@ const POLL_MS = 45000; // contract suggests 30–60s while the view is open
 const timeAgo = (t) => {
   if (!t) return "";
   const diff = Date.now() - Number(t);
-  if (diff < 60000) return "just now";
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
-  if (diff < 604800000) return `${Math.floor(diff / 86400000)}d ago`;
+  if (diff < 60000) return "à l’instant";
+  if (diff < 3600000) return `il y a ${Math.floor(diff / 60000)} min`;
+  if (diff < 86400000) return `il y a ${Math.floor(diff / 3600000)} h`;
+  if (diff < 604800000) return `il y a ${Math.floor(diff / 86400000)} j`;
   return new Date(Number(t)).toLocaleDateString();
 };
 
@@ -86,7 +86,7 @@ const Support = () => {
         return;
       }
       setDeskError(
-        err.response?.data?.message || "Could not reach the support desk",
+        err.response?.data?.message || "Service d’assistance indisponible.",
       );
     } finally {
       setLoading(false);
@@ -122,7 +122,7 @@ const Support = () => {
     setFormError("");
     const room = MAX_SCREENSHOTS - shots.length;
     if (room <= 0) {
-      setFormError(`You can attach at most ${MAX_SCREENSHOTS} screenshots`);
+      setFormError(`Vous pouvez joindre jusqu’à ${MAX_SCREENSHOTS} captures d’écran.`);
       return;
     }
     for (const file of files.slice(0, room)) {
@@ -139,7 +139,7 @@ const Support = () => {
     e.preventDefault();
     setFormError("");
     if (!title.trim() || !description.trim()) {
-      setFormError("Give the ticket a title and describe what happened");
+      setFormError("Saisissez un titre et décrivez le problème.");
       return;
     }
     setSubmitting(true);
@@ -163,7 +163,7 @@ const Support = () => {
       fetchTickets();
     } catch (err) {
       setFormError(
-        err.response?.data?.message || "Could not file the ticket",
+        err.response?.data?.message || "Impossible d’envoyer le ticket.",
       );
     } finally {
       setSubmitting(false);
@@ -185,7 +185,7 @@ const Support = () => {
       );
       fetchTickets();
     } catch (err) {
-      alert(err.response?.data?.message || "Could not send your reply");
+      alert(err.response?.data?.message || "Impossible d’envoyer votre réponse.");
     } finally {
       setReplying(false);
     }
@@ -197,16 +197,12 @@ const Support = () => {
 
   return (
     <DashboardLayout noPadding>
-      <div style={styles.container}>
-        <div style={styles.accentLine} />
-
-        <div style={styles.header}>
-          <div style={styles.headerLeft}>
-            <LifeBuoy size={20} style={{ color: "var(--accent)" }} />
-            <h2 style={styles.title}>Support</h2>
+      <div className="support-workspace">
+        <header className="support-heading">
+          <div className="heading-actions"><h1>Assistance</h1>
             {needsReply > 0 && (
               <span style={styles.needsBadge}>
-                {needsReply} waiting on you
+                {needsReply} en attente de votre réponse
               </span>
             )}
           </div>
@@ -215,9 +211,9 @@ const Support = () => {
               className="support-btn"
               style={styles.ghostBtn}
               onClick={fetchTickets}
-              title="Refresh"
+              title="Actualiser"
             >
-              <RefreshCw size={14} /> Refresh
+              <RefreshCw size={14} /> Actualiser
             </button>
             <button
               className="support-btn-primary"
@@ -227,17 +223,17 @@ const Support = () => {
                 setSelected(null);
               }}
             >
-              <Plus size={15} /> Report a problem
+              <Plus size={15} /> Signaler un problème
             </button>
           </div>
-        </div>
+        </header>
 
         {deskError && <div style={styles.deskError}>{deskError}</div>}
 
-        <div style={styles.layout}>
+        <div className={"support-panes" + (selected || composing ? " has-detail" : "")}>
           {/* ── Ticket list ── */}
-          <div style={styles.list}>
-            <div style={styles.listHeader}>Your tickets</div>
+          <div className="support-list">
+            <div style={styles.listHeader}>Mes tickets</div>
             <div className="support-scroll" style={styles.listScroll}>
               {loading ? (
                 <div style={{ padding: 12 }}>
@@ -251,12 +247,7 @@ const Support = () => {
                 </div>
               ) : tickets.length === 0 ? (
                 <div style={styles.empty}>
-                  <div style={{ fontSize: 30, opacity: 0.3, marginBottom: 10 }}>
-                    ◇
-                  </div>
-                  No tickets yet.
-                  <br />
-                  Hit “Report a problem” when something breaks.
+                  Aucun ticket pour le moment.
                 </div>
               ) : (
                 tickets.map((t) => {
@@ -273,6 +264,8 @@ const Support = () => {
                           : "transparent",
                         borderLeft: `3px solid ${st.color}`,
                       }}
+                      role="button" tabIndex={0} aria-pressed={isSel}
+                      onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTicket(t); } }}
                       onClick={() => openTicket(t)}
                     >
                       <div style={styles.rowTop}>
@@ -302,46 +295,45 @@ const Support = () => {
           </div>
 
           {/* ── Detail / compose ── */}
-          <div style={styles.detail}>
+          <div className="support-detail">
+            {(selected || composing) && <button type="button" className="back-to-list" onClick={() => { setSelected(null); setComposing(false); }}><ArrowLeft size={15}/> Mes tickets</button>}
             {composing ? (
               <form onSubmit={submitTicket} style={styles.form}>
-                <h3 style={styles.formTitle}>Report a problem</h3>
+                <h3 style={styles.formTitle}>Signaler un problème</h3>
                 <p style={styles.formHint}>
-                  One ticket per problem — separate issues are easier to fix.
+                  Décrivez le problème et les étapes pour le reproduire.
                 </p>
 
                 {formError && <div style={styles.formError}>{formError}</div>}
 
-                <label style={styles.label}>What went wrong?</label>
+                <label style={styles.label} htmlFor="ticket-title">Titre du ticket</label>
                 <input
                   style={styles.input}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Reply fails on day-old Facebook threads"
+                  id="ticket-title" placeholder="Ex. Impossible de répondre à une discussion Facebook"
                   maxLength={200}
                 />
 
-                <label style={styles.label}>
-                  Steps to reproduce, expected vs actual
-                </label>
+                <label style={styles.label} htmlFor="ticket-description">Description du problème</label>
                 <textarea
                   style={{ ...styles.input, minHeight: 150, resize: "vertical" }}
-                  value={description}
+                  id="ticket-description" value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder={
-                    "1. Open a conversation last updated yesterday\n2. Send a reply\n\nExpected: message sends\nActual: error dialog"
+                    "Étapes pour reproduire le problème, résultat attendu et résultat obtenu."
                   }
                   maxLength={10000}
                 />
 
-                <label style={styles.label}>How urgent is it?</label>
-                <div style={styles.priorityRow}>
+                <span style={styles.label} id="ticket-priority">Priorité</span>
+                <div style={styles.priorityRow} role="group" aria-labelledby="ticket-priority">
                   {Object.entries(PRIORITY_META).map(([key, meta]) => (
                     <button
                       key={key}
                       type="button"
                       className="support-btn"
-                      onClick={() => setPriority(key)}
+                      aria-pressed={priority === key} onClick={() => setPriority(key)}
                       style={{
                         ...styles.priorityBtn,
                         ...(priority === key
@@ -360,7 +352,7 @@ const Support = () => {
                 </div>
 
                 <label style={styles.label}>
-                  Screenshots ({shots.length}/{MAX_SCREENSHOTS})
+                  Captures d’écran ({shots.length}/{MAX_SCREENSHOTS})
                 </label>
                 <div style={styles.shotRow}>
                   {shots.map((s, i) => (
@@ -372,7 +364,7 @@ const Support = () => {
                         onClick={() =>
                           setShots((prev) => prev.filter((_, x) => x !== i))
                         }
-                        title="Remove"
+                        title="Retirer"
                       >
                         ✕
                       </button>
@@ -389,7 +381,7 @@ const Support = () => {
                       onClick={() => fileRef.current?.click()}
                     >
                       <Paperclip size={16} />
-                      <span style={{ fontSize: 11 }}>Add</span>
+                      <span style={{ fontSize: 11 }}>Ajouter</span>
                     </button>
                   )}
                   <input
@@ -402,8 +394,7 @@ const Support = () => {
                   />
                 </div>
                 <p style={styles.shotHint}>
-                  Images are resized and compressed automatically before they
-                  are sent.
+                  Les captures sont compressées avant l’envoi.
                 </p>
 
                 <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
@@ -413,7 +404,7 @@ const Support = () => {
                     style={styles.primaryBtn}
                     disabled={submitting}
                   >
-                    {submitting ? "Sending…" : "Send ticket"}
+                    {submitting ? "Envoi…" : "Envoyer le ticket"}
                   </button>
                   <button
                     type="button"
@@ -421,7 +412,7 @@ const Support = () => {
                     style={styles.ghostBtn}
                     onClick={() => setComposing(false)}
                   >
-                    Cancel
+                    Annuler
                   </button>
                 </div>
               </form>
@@ -448,7 +439,7 @@ const Support = () => {
                       {priorityOf(selected.priority).label}
                     </span>
                     <span style={styles.ticketDate}>
-                      filed {timeAgo(selected.createdAt)}
+                      ouvert {timeAgo(selected.createdAt)}
                     </span>
                   </div>
                   <h3 style={styles.ticketTitle}>{selected.title}</h3>
@@ -457,8 +448,7 @@ const Support = () => {
                 <div className="support-scroll" style={styles.ticketBody}>
                   {selected.status === "WAITING_ON_REPORTER" && (
                     <div style={styles.waitingBanner}>
-                      Fedi is waiting on an answer from you — reply below to
-                      unblock this ticket.
+                      Fedi attend votre réponse pour poursuivre le traitement de ce ticket.
                     </div>
                   )}
 
@@ -491,7 +481,7 @@ const Support = () => {
 
                   {selected.fixes?.length > 0 && (
                     <div style={styles.fixBlock}>
-                      <div style={styles.fixHead}>Fixes shipped</div>
+                      <div style={styles.fixHead}>Corrections apportées</div>
                       {selected.fixes.map((f) => (
                         <div key={f.id} style={styles.fixItem}>
                           <div style={{ fontWeight: 600 }}>{f.description}</div>
@@ -507,7 +497,7 @@ const Support = () => {
                   <div style={styles.threadHead}>Conversation</div>
                   {selected.comments?.length === 0 && (
                     <p style={styles.threadEmpty}>
-                      No replies yet. Fedi will answer here.
+                      Aucune réponse pour le moment.
                     </p>
                   )}
                   {selected.comments?.map((c) => (
@@ -542,7 +532,7 @@ const Support = () => {
                       className="support-reply"
                       value={reply}
                       onChange={(e) => setReply(e.target.value)}
-                      placeholder="Reply to Fedi…"
+                      aria-label="Votre réponse" placeholder="Répondre à Fedi…"
                       onKeyPress={(e) => e.key === "Enter" && sendReply()}
                     />
                     <button
@@ -559,9 +549,9 @@ const Support = () => {
             ) : (
               <div style={styles.placeholder}>
                 <LifeBuoy size={44} style={{ color: "var(--border-primary)" }} />
-                <p style={styles.placeholderTitle}>Something broken?</p>
+                <p style={styles.placeholderTitle}>Suivi des demandes</p>
                 <p style={styles.placeholderSub}>
-                  Pick a ticket to see its progress, or report a new problem.
+                  Sélectionnez un ticket pour suivre son avancement.
                 </p>
               </div>
             )}
@@ -573,38 +563,7 @@ const Support = () => {
 };
 
 const styles = {
-  container: {
-    height: "100vh",
-    display: "flex",
-    flexDirection: "column",
-    background: "var(--gradient-bg)",
-    fontFamily: "var(--font-body, 'Hanken Grotesk', sans-serif)",
-    overflow: "hidden",
-  },
-  accentLine: {
-    height: 3,
-    background:
-      "linear-gradient(90deg, transparent, var(--accent), var(--accent-alt), var(--accent), transparent)",
-    flexShrink: 0,
-  },
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "16px 28px",
-    borderBottom: "1px solid var(--border-primary)",
-    backgroundColor: "var(--bg-nav)",
-    gap: 12,
-    flexWrap: "wrap",
-  },
   headerLeft: { display: "flex", alignItems: "center", gap: 12 },
-  title: {
-    margin: 0,
-    fontFamily: "'Fraunces', Georgia, serif",
-    fontSize: 22,
-    fontWeight: 500,
-    color: "var(--text-primary)",
-  },
   needsBadge: {
     fontSize: 11,
     fontWeight: 700,
@@ -652,14 +611,6 @@ const styles = {
     fontSize: 13,
   },
   layout: { display: "flex", flex: "1 1 0%", minHeight: 0, overflow: "hidden" },
-  list: {
-    width: 330,
-    minWidth: 280,
-    borderRight: "1px solid var(--border-primary)",
-    display: "flex",
-    flexDirection: "column",
-    backgroundColor: "var(--bg-secondary)",
-  },
   listHeader: {
     padding: "14px 20px",
     borderBottom: "1px solid var(--border-primary)",
@@ -709,13 +660,6 @@ const styles = {
     color: "var(--text-faint)",
     fontSize: 13,
     lineHeight: 1.6,
-  },
-  detail: {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    background: "var(--gradient-msg)",
   },
   form: { padding: "24px 32px", overflowY: "auto" },
   formTitle: {

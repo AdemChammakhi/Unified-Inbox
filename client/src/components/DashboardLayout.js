@@ -1,194 +1,110 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import {
+  BookOpen, Building2, CalendarDays, ChartNoAxesColumn, ChevronsLeft,
+  ChevronsRight, ContactRound, Inbox, LifeBuoy, LogOut, Menu, Moon, Sun, Users, X,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
-import { useNavigate, Link, useLocation } from "react-router-dom";
-import {
-  Inbox,
-  LayoutDashboard,
-  LogOut,
-  Sun,
-  Moon,
-  ChevronLeft,
-  ChevronRight,
-  MessageSquare,
-  LifeBuoy,
-  Table2,
-  Users,
-  MapPin,
-  FileText,
-} from "lucide-react";
+import Brand from "./Brand";
 
-const DashboardLayout = ({ children, noPadding = false }) => {
+const ROLE_NAMES = { admin: "Administration", manager: "Responsable", marketing: "Commercial" };
+
+export default function DashboardLayout({ children, noPadding = false }) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const location = useLocation();
-  const [collapsed, setCollapsed] = useState(false);
-
-  const handleLogout = () => {
-    logout();
-    navigate("/login");
+  const dialog = useRef(null);
+  const [compact, setCompact] = useState(() => localStorage.getItem("medtours.nav.compact") === "true");
+  const manager = user?.role === "manager";
+  const dashboard = "/" + user.role;
+  const currentView = new URLSearchParams(search).get("vue") || "chats";
+  const groups = [
+    ["Relation client", [
+      { to: manager ? "/manager?vue=chats" : "/inbox", label: "Conversations", icon: Inbox,
+        active: manager ? pathname === "/manager" && currentView === "chats" : pathname === "/inbox" },
+      { to: "/leads", label: "Prospects", icon: ContactRound },
+      { to: "/agenda", label: "Rendez-vous", icon: CalendarDays },
+    ]],
+    ["Pilotage", [
+      { to: manager ? "/manager?vue=analytics" : dashboard, label: "Tableau de bord", icon: ChartNoAxesColumn,
+        active: pathname === dashboard && (!manager || currentView !== "chats") },
+      ...(user.role === "admin" ? [{ to: "/accounts", label: "Comptes équipe", icon: Users }] : []),
+    ]],
+    ["Ressources", [
+      { to: "/partenaires", label: "Agences & partenaires", icon: Building2 },
+      { to: "/modeles", label: "Modèles de messages", icon: BookOpen },
+      { to: "/support", label: "Assistance", icon: LifeBuoy },
+    ]],
+  ];
+  const isCurrent = (item) => item.active ?? pathname === item.to;
+  const current = groups.flatMap(([, items]) => items).find(isCurrent)?.label || "Espace agence";
+  const themeLabel = theme === "dark" ? "Activer le mode clair" : "Activer le mode sombre";
+  const ThemeIcon = theme === "dark" ? Sun : Moon;
+  const closeMenu = () => dialog.current?.close();
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 761px)");
+    const onChange = () => { if (wide.matches) dialog.current?.close(); };
+    wide.addEventListener("change", onChange);
+    return () => wide.removeEventListener("change", onChange);
+  }, []);
+  const toggleCompact = () => {
+    setCompact(!compact);
+    localStorage.setItem("medtours.nav.compact", String(!compact));
   };
 
-  const dashboardPath = user?.role ? `/${user.role}` : "/";
-
-  const initials = user
-    ? `${user.firstName?.[0] || ""}${user.lastName?.[0] || ""}`.toUpperCase()
-    : "?";
+  function navigation(small, mobile = false) {
+    return (
+      <>
+        <div className="workspace-brand-row">
+          <Link to={manager ? "/manager?vue=chats" : "/inbox"} onClick={closeMenu} title="Conversations">
+            <Brand compact={small} />
+          </Link>
+          {mobile && <button type="button" className="ui-icon-button" onClick={closeMenu} aria-label="Fermer le menu"><X size={19} /></button>}
+        </div>
+        <nav className="workspace-nav" aria-label="Navigation principale">
+          {groups.map(([label, items]) => (
+            <div className="nav-group" key={label} role="group" aria-label={label}>
+              {!small && <div className="nav-group-label">{label}</div>}
+              {items.map((item) => (
+                <Link key={item.to} to={item.to} onClick={closeMenu}
+                  className={"workspace-link" + (isCurrent(item) ? " is-current" : "")}
+                  aria-current={isCurrent(item) ? "page" : undefined} aria-label={item.label} title={small ? item.label : undefined}>
+                  <item.icon size={18} strokeWidth={1.7} />
+                  {!small && <span>{item.label}</span>}
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="workspace-account">
+          <div className="workspace-person" title={[user.firstName, user.lastName].filter(Boolean).join(" ")}>
+            <span className="workspace-avatar">{(user.firstName?.[0] || "") + (user.lastName?.[0] || "")}</span>
+            {!small && <span className="person-text"><strong>{user.firstName} {user.lastName}</strong><small>{ROLE_NAMES[user.role]}</small></span>}
+          </div>
+          <div className="workspace-tools">
+            <button type="button" className="ui-icon-button" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}><ThemeIcon size={17} /></button>
+            {!mobile && <button type="button" className="ui-icon-button" onClick={toggleCompact} aria-label={small ? "Déployer la navigation" : "Réduire la navigation"} title={small ? "Déployer la navigation" : "Réduire la navigation"}>{small ? <ChevronsRight size={17} /> : <ChevronsLeft size={17} />}</button>}
+            <button type="button" className="ui-icon-button" onClick={() => { closeMenu(); logout(); navigate("/login", { replace: true }); }} aria-label="Déconnexion" title="Déconnexion"><LogOut size={17} /></button>
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
-    <div className="app-shell">
-      {/* ── Sidebar ── */}
-      <aside className={`sidebar${collapsed ? " sidebar-collapsed" : ""}`}>
-        {/* Brand */}
-        <div className="sidebar-brand">
-          <div className="sidebar-brand-icon">
-            <img src="/logo.png" alt="Unified Inbox" style={{ width: 44, height: 44, objectFit: 'contain' }} />
-          </div>
-          {!collapsed && (
-            <span className="sidebar-brand-text">Unified Inbox</span>
-          )}
-        </div>
-
-        {/* Nav */}
-        <nav className="sidebar-nav">
-          {user?.role !== "manager" && (
-            <Link
-              to="/inbox"
-              className={`sidebar-link${location.pathname === "/inbox" ? " active" : ""}`}
-              title="Inbox"
-            >
-              <Inbox size={18} className="sidebar-link-icon" />
-              {!collapsed && <span>Inbox</span>}
-            </Link>
-          )}
-
-          <Link
-            to={dashboardPath}
-            className={`sidebar-link${location.pathname === dashboardPath ? " active" : ""}`}
-            title="Dashboard"
-          >
-            <LayoutDashboard size={18} className="sidebar-link-icon" />
-            {!collapsed && <span>Dashboard</span>}
-          </Link>
-
-          {/* The prospect sheet — every role: agents come here after the
-              inbox to find the prospects they follow and their numbers.
-              The file export on that page stays with admins and managers. */}
-          <Link
-            to="/leads"
-            className={`sidebar-link${location.pathname === "/leads" ? " active" : ""}`}
-            title="Leads"
-          >
-            <Table2 size={18} className="sidebar-link-icon" />
-            {!collapsed && <span>Leads</span>}
-          </Link>
-
-          {/* Directory of MEDTOUR agencies and B2B partners — every role,
-              agents use it to orient a customer to the nearest office. */}
-          <Link
-            to="/partenaires"
-            className={`sidebar-link${location.pathname === "/partenaires" ? " active" : ""}`}
-            title="Agences & partenaires"
-          >
-            <MapPin size={18} className="sidebar-link-icon" />
-            {!collapsed && <span>Agences & partenaires</span>}
-          </Link>
-
-          {/* Canned replies — every role reads and copies, admins and
-              managers maintain the list. Also reachable from the inbox. */}
-          <Link
-            to="/modeles"
-            className={`sidebar-link${location.pathname === "/modeles" ? " active" : ""}`}
-            title="Modèles de messages"
-          >
-            <FileText size={18} className="sidebar-link-icon" />
-            {!collapsed && <span>Modèles de messages</span>}
-          </Link>
-
-          {/* Account management — administrators only */}
-          {user?.role === "admin" && (
-            <Link
-              to="/accounts"
-              className={`sidebar-link${location.pathname === "/accounts" ? " active" : ""}`}
-              title="Comptes"
-            >
-              <Users size={18} className="sidebar-link-icon" />
-              {!collapsed && <span>Comptes</span>}
-            </Link>
-          )}
-
-          <Link
-            to="/support"
-            className={`sidebar-link${location.pathname === "/support" ? " active" : ""}`}
-            title="Support"
-          >
-            <LifeBuoy size={18} className="sidebar-link-icon" />
-            {!collapsed && <span>Support</span>}
-          </Link>
-        </nav>
-
-        {/* Spacer */}
-        <div style={{ flex: 1 }} />
-
-        {/* Bottom section */}
-        <div className="sidebar-bottom">
-          {/* Theme toggle */}
-          <button
-            className="sidebar-icon-btn"
-            onClick={toggleTheme}
-            title={
-              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-            }
-          >
-            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-            {!collapsed && (
-              <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
-            )}
-          </button>
-
-          {/* User info */}
-          <div className="sidebar-user">
-            <div className="sidebar-avatar">{initials}</div>
-            {!collapsed && (
-              <div className="sidebar-user-info">
-                <span className="sidebar-user-name">
-                  {user?.firstName} {user?.lastName}
-                </span>
-                <span className={`sidebar-role-badge role-${user?.role}`}>
-                  {user?.role}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Logout */}
-          <button
-            className="sidebar-icon-btn sidebar-logout"
-            onClick={handleLogout}
-            title="Logout"
-          >
-            <LogOut size={16} />
-            {!collapsed && <span>Logout</span>}
-          </button>
-        </div>
-
-        {/* Collapse toggle */}
-        <button
-          className="sidebar-collapse-btn"
-          onClick={() => setCollapsed((c) => !c)}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-        </button>
-      </aside>
-
-      {/* ── Main content ── */}
-      <main className={`main-content${noPadding ? " no-padding" : ""}`}>
-        {children}
-      </main>
+    <div className="workspace-shell">
+      <a className="skip-content" href="#workspace-content">Aller au contenu</a>
+      <aside className={"workspace-rail" + (compact ? " is-compact" : "")}>{navigation(compact)}</aside>
+      <header className="mobile-workspace-bar">
+        <button type="button" className="ui-icon-button" aria-label="Ouvrir le menu" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}><Menu size={21} /></button>
+        <Brand /><span>{current}</span>
+      </header>
+      <dialog ref={dialog} className="workspace-drawer" aria-label="Navigation Medtours" onClick={(e) => { if (e.target === dialog.current) closeMenu(); }}>
+        <div className="drawer-inner">{navigation(false, true)}</div>
+      </dialog>
+      <main id="workspace-content" tabIndex={-1} className={"main-content" + (noPadding ? " no-padding" : "")}>{children}</main>
     </div>
   );
-};
-
-export default DashboardLayout;
+}

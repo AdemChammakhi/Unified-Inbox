@@ -56,32 +56,8 @@ const MarketingDashboard = () => {
   return (
     <DashboardLayout>
       <div style={{ fontFamily: "'Hanken Grotesk', sans-serif" }}>
-        <div
-          style={{
-            marginBottom: 28,
-            display: "flex",
-            alignItems: "flex-start",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 12,
-          }}
-        >
-          <div>
-            <h1
-              style={{
-                fontFamily: "'Fraunces', Georgia, serif",
-                fontSize: 26,
-                fontWeight: 400,
-                color: "var(--text-primary)",
-                margin: "0 0 6px",
-              }}
-            >
-              📢 Marketing Dashboard
-            </h1>
-            <p style={{ fontSize: 14, color: "var(--text-faint)", margin: 0 }}>
-              Track incoming message performance across all channels.
-            </p>
-          </div>
+        <header className="page-heading">
+          <div><h1>Tableau de bord</h1><p>Activité des canaux de communication.</p></div>
           <div className="range-tabs">
             {[1, 7, 30].map((r) => (
               <button
@@ -93,7 +69,7 @@ const MarketingDashboard = () => {
               </button>
             ))}
           </div>
-        </div>
+        </header>
 
         {/* Stats cards */}
         {loading ? (

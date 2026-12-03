@@ -3,7 +3,7 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
-import { Plus, RefreshCw, Pencil, Power, Search, Copy, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Pencil, Power, Search, Copy, Trash2, ChevronRight } from "lucide-react";
 import {
   PLACEHOLDERS,
   PLATFORM_OPTIONS,
@@ -187,15 +187,15 @@ const Templates = () => {
 
   return (
     <DashboardLayout>
-      <div style={styles.head}>
+      <header className="page-heading">
         <div>
-          <h1 style={styles.title}>Modèles de messages</h1>
-          <p style={styles.sub}>
+          <h1>Modèles de messages</h1>
+          <p>
             {activeCount} modèle{activeCount > 1 ? "s" : ""} actif{activeCount > 1 ? "s" : ""} ·
             réponses prêtes à insérer depuis l'inbox, à côté de la discussion
           </p>
         </div>
-        <div style={styles.headRight}>
+        <div className="heading-actions">
           <button className="inbox-tab-btn" style={styles.ghostBtn} onClick={load} title="Actualiser">
             <RefreshCw size={15} />
           </button>
@@ -205,7 +205,7 @@ const Templates = () => {
             </button>
           )}
         </div>
-      </div>
+      </header>
 
       {notice && (
         <div style={notice.type === "ok" ? styles.ok : styles.err} role="status">
@@ -312,22 +312,22 @@ const Templates = () => {
         </form>
       )}
 
-      <div style={styles.filters}>
-        <div style={styles.searchWrap}>
+      <div className="library-tools">
+        <label className="record-search">
           <Search size={14} style={{ color: "var(--text-faint)" }} />
           <input
-            style={styles.search}
+            type="search" aria-label="Rechercher un modèle de message"
             placeholder="Rechercher un titre, une catégorie, un mot du message…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
-        </div>
-        <select style={styles.select} value={category} onChange={(e) => setCategory(e.target.value)}>
+        </label>
+        <label className="library-field">Catégorie<select value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">Toutes les catégories</option>
           {categories.map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
-        </select>
+        </select></label>
         {canEdit && (
           <label style={styles.check}>
             <input
@@ -351,19 +351,18 @@ const Templates = () => {
             : "Aucun modèle ne correspond à ces filtres."}
         </p>
       ) : (
-        <div style={styles.grid}>
+        <div className="template-library">
           {visible.map((t) => (
-            <article key={t._id} style={{ ...styles.item, opacity: t.isActive ? 1 : 0.55 }}>
-              <div style={styles.itemHead}>
-                {t.category && <span style={styles.catChip}>{t.category}</span>}
-                {t.platforms?.length > 0 && (
-                  <span style={styles.platforms}>{t.platforms.map(platformLabel).join(" · ")}</span>
-                )}
-                {!t.isActive && <span style={styles.offTag}>désactivé</span>}
-                <span style={styles.actions}>
-                  <button className="inbox-tab-btn" style={styles.iconBtn} title="Copier le message" onClick={() => copy(t)}>
-                    <Copy size={13} />
-                  </button>
+            <article key={t._id} className="template-record" style={{ opacity: t.isActive ? 1 : 0.65 }}>
+              <details>
+                <summary><ChevronRight size={17} /><span><strong>{t.title}</strong>
+                  <span className="template-type">{[t.category, (t.platforms || []).map(platformLabel).join(" · "), !t.isActive && "Désactivé"].filter(Boolean).join(" · ")}</span>
+                </span></summary>
+                <div className="template-message">{t.body}</div>
+                {t.usageCount > 0 && <small>Utilisé {t.usageCount} fois</small>}
+              </details>
+              <div className="template-tools">
+                <button type="button" className="ui-button" onClick={() => copy(t)} aria-label={"Copier le modèle " + t.title}><Copy size={14} /> Copier</button>
                   {canEdit && (
                     <>
                       <button className="inbox-tab-btn" style={styles.iconBtn} title="Modifier" onClick={() => openEdit(t)}>
@@ -379,14 +378,6 @@ const Templates = () => {
                       )}
                     </>
                   )}
-                </span>
-              </div>
-              <div style={styles.name}>{t.title}</div>
-              <div style={styles.body}>{t.body}</div>
-              <div style={styles.meta}>
-                {t.usageCount > 0
-                  ? `Utilisé ${t.usageCount} fois`
-                  : "Jamais utilisé"}
               </div>
             </article>
           ))}

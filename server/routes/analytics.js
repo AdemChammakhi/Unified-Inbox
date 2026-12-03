@@ -168,51 +168,66 @@ router.get(
 // still matters today.
 router.get("/appointments", protect, async (req, res) => {
   try {
-    const range = parseInt(req.query.range) || 30;
-    const since = new Date(Date.now() - range * 24 * 60 * 60 * 1000);
+    const range = Number.parseInt(req.query.range, 10) || 30;
+    const offset = Number(req.query.offset ?? 0);
+    const limit = Number(req.query.limit ?? 50);
+    const period = req.query.period || "upcoming";
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2147483647 ||
+        !Number.isInteger(limit) || limit < 1 || limit > 100 ||
+        !["upcoming", "today", "week"].includes(period)) {
+      return res.status(400).json({ message: "Paramètres d’agenda invalides." });
+    }
     const now = new Date();
-    const params = { ...at("since", since), ...at("now", now), key: conversations.DOSSIER_FIELD };
+    const tomorrow = new Date(now);
+    tomorrow.setHours(24, 0, 0, 0);
+    // The form and list display local time in the browser. Accept its next
+    // midnight so the “today” count also works when the server runs in UTC.
+    const dayEnd = new Date(req.query.dayEnd);
+    const day = 86400000;
+    const params = {
+      ...at("since", new Date(now.getTime() - range * day)), ...at("now", now),
+      ...at("tomorrow", dayEnd > now && dayEnd - now <= 26 * 3600000 ? dayEnd : tomorrow),
+      ...at("week", new Date(now.getTime() + 7 * day)),
+      key: conversations.DOSSIER_FIELD, offset, limit,
+    };
     const rdv = "dbo.fn_DateTimeCombine(c.appointment_date, c.appointment_time)";
-
-    // The RDV date is independent of the Étape and the Qualification: an appointment
-    // exists whenever it is set.
-    const [counts, upcomingRows] = await Promise.all([
+    // Compare the stored date/time pair directly. Imported date-only appointments
+    // fall at midnight, the same convention as fn_DateTimeCombine in the SELECT.
+    const time = "ISNULL(c.appointment_time, CAST('00:00' AS time(0)))";
+    const upcomingFrom = `(c.appointment_date > @now_date OR (c.appointment_date = @now_date AND ${time} >= @now_time))`;
+    const before = (prefix) => `(c.appointment_date < @${prefix}_date OR (c.appointment_date = @${prefix}_date AND ${time} < @${prefix}_time))`;
+    const beforeTomorrow = before("tomorrow");
+    const beforeWeek = before("week");
+    let where = "c.appointment_date IS NOT NULL AND c.deleted_date IS NULL";
+    if (req.user.role === "marketing") {
+      params.agentId = Number(req.user._id);
+      where += " AND COALESCE(c.locked_by_user_id, c.assigned_to_user_id, c.classified_by_user_id) = @agentId";
+    }
+    const until = period === "today" ? " AND " + beforeTomorrow : period === "week" ? " AND " + beforeWeek : "";
+    const [counts, page] = await Promise.all([
       db.one(
-        `SELECT
-           total = COUNT(*),
-           bookedInRange = SUM(CASE WHEN c.classified_date > @since_date
-                                      OR (c.classified_date = @since_date AND c.classified_time >= @since_time)
-                                    THEN 1 ELSE 0 END),
-           pastCount = SUM(CASE WHEN ${rdv} < dbo.fn_DateTimeCombine(@now_date, @now_time) THEN 1 ELSE 0 END)
+        `SELECT total = COUNT(*),
+            bookedInRange = COUNT(CASE WHEN c.classified_date > @since_date OR
+              (c.classified_date = @since_date AND c.classified_time >= @since_time) THEN 1 END),
+            upcomingCount = COUNT(CASE WHEN ${upcomingFrom} THEN 1 END),
+            todayCount = COUNT(CASE WHEN ${upcomingFrom} AND ${beforeTomorrow} THEN 1 END),
+            next7DaysCount = COUNT(CASE WHEN ${upcomingFrom} AND ${beforeWeek} THEN 1 END)
+         FROM dbo.conversations c WHERE ${where}`, params),
+      db.query(
+        `SELECT c.platform, c.external_id, c.participant_external_id, c.participant_name,
+                appointment_at = ${rdv}, u.first_name, u.last_name, extras_json = f.field_value
          FROM dbo.conversations c
-         WHERE c.appointment_date IS NOT NULL AND c.deleted_date IS NULL`,
-        params,
-      ),
-      db
-        .query(
-          `SELECT TOP (50) c.platform, c.external_id, c.participant_external_id, c.participant_name,
-                  appointment_at = ${rdv}, u.first_name, u.last_name, extras_json = f.field_value
-           FROM dbo.conversations c
-           LEFT JOIN dbo.users u ON u.user_id = c.classified_by_user_id
-           LEFT JOIN dbo.contact_custom_fields f ON f.contact_id = c.contact_id AND f.field_key = @key
-           WHERE c.appointment_date IS NOT NULL AND c.deleted_date IS NULL
-             AND ${rdv} >= dbo.fn_DateTimeCombine(@now_date, @now_time)
-           ORDER BY c.appointment_date, c.appointment_time`,
-          params,
-        )
-        .then((r) => r.rows),
+         LEFT JOIN dbo.users u ON u.user_id = c.classified_by_user_id
+         LEFT JOIN dbo.contact_custom_fields f ON f.contact_id = c.contact_id AND f.field_key = @key
+         WHERE ${where} AND ${upcomingFrom}${until}
+         ORDER BY c.appointment_date, c.appointment_time, c.conversation_id
+         OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY`, params),
     ]);
-
-    // "Today" in the server's local timezone — the agency books in its own
-    // working day, not UTC.
-    const endOfToday = new Date();
-    endOfToday.setHours(23, 59, 59, 999);
-    const endOfWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
     // The agenda is useless without a name: the customer's, from their
     // conversation, else a readable fallback. Where the RDV takes place and
     // who receives the customer come from the contact's "dossier" field.
-    const upcoming = upcomingRows.map((d) => {
+    const upcoming = page.rows.map((d) => {
       const key = d.participant_external_id || d.external_id;
       const x = conversations.parseExtras(d.extras_json);
       return {
@@ -226,6 +241,7 @@ router.get("/appointments", protect, async (req, res) => {
         appointmentAt: d.appointment_at,
         place: x.appointmentPlace || "",
         agency: x.appointmentAgencyName || "",
+        agencyId: x.appointmentAgencyId || "",
         agent: x.appointmentAgent || "",
         bookedBy: d.first_name
           ? `${d.first_name || ""} ${d.last_name || ""}`.trim()
@@ -237,14 +253,10 @@ router.get("/appointments", protect, async (req, res) => {
       range,
       total: counts?.total || 0,
       bookedInRange: counts?.bookedInRange || 0,
-      upcomingCount: upcoming.length,
-      todayCount: upcoming.filter(
-        (a) => new Date(a.appointmentAt) <= endOfToday,
-      ).length,
-      next7DaysCount: upcoming.filter(
-        (a) => new Date(a.appointmentAt) <= endOfWeek,
-      ).length,
-      pastCount: counts?.pastCount || 0,
+      upcomingCount: counts.upcomingCount,
+      todayCount: counts.todayCount,
+      next7DaysCount: counts.next7DaysCount,
+      pastCount: counts.total - counts.upcomingCount,
       upcoming,
     });
   } catch (err) {

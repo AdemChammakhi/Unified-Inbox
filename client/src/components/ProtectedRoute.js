@@ -6,7 +6,7 @@ const ProtectedRoute = ({ children, allowedRole }) => {
   const { user, loading } = useAuth();
 
   if (loading)
-    return <div style={{ padding: 40, textAlign: "center" }}>Loading...</div>;
+    return <div className="route-loading" role="status">Chargement…</div>;
 
   if (!user) return <Navigate to="/login" replace />;
 

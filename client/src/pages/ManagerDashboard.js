@@ -4,19 +4,19 @@ import React, {
   useRef,
   useCallback,
   useMemo,
+  useDeferredValue,
 } from "react";
-import {
-  useQuery,
-  useQueryClient,
-  keepPreviousData,
-} from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import useConversationList, { conversationKey } from "../hooks/useConversationList";
+import useThreadHistory from "../hooks/useThreadHistory";
 import axios from "axios";
 import { io } from "socket.io-client";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { ChannelSelector, ConversationTools, EmptyThread, ThreadFields, ThreadStatus, conversationTime } from "../components/ConversationTools";
 import DashboardLayout from "../components/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
 import {
-  Search,
+  ArrowLeft,
   RefreshCw,
   MessageSquare,
   BarChart3,
@@ -26,9 +26,12 @@ import {
   CheckCircle2,
   Activity,
   Unlock,
+  FolderOpen,
+  CalendarDays,
 } from "lucide-react";
 import PlatformIcon from "../components/PlatformIcon";
 import AdAttribution from "../components/AdAttribution";
+import { appointmentsUrl } from "../utils/appointments";
 import AppointmentsPanel from "../components/AppointmentsPanel";
 import ProspectExport from "../components/ProspectExport";
 import EmailBody from "../components/EmailBody";
@@ -37,11 +40,9 @@ import FreinSelector from "../components/FreinSelector";
 import CommentField from "../components/CommentField";
 import DossierPanel from "../components/DossierPanel";
 import {
-  STAGES,
   STAGE_LABELS,
   STAGE_COLORS,
   DEFAULT_STAGE,
-  TYPOLOGIES,
   TYPOLOGY_LABELS,
 } from "../constants/pipeline";
 import { useLeadInsights } from "../hooks/useLeadInsights";
@@ -50,18 +51,7 @@ import {
   UNKNOWN_MATURITY_RANK,
   maturitySortRank,
 } from "../constants/leadQualification";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-} from "recharts";
+const AnalyticsCharts = React.lazy(() => import("../components/AnalyticsCharts"));
 
 /** Small header chip (priority, typologie, RDV, dossier toggle). */
 const mgrChip = (color) => ({
@@ -133,16 +123,9 @@ const resolveAttachmentUrl = (rawUrl, token) => {
 };
 
 const TABS = [
-  { key: "chats", label: "Chats", icon: MessageSquare },
-  { key: "analytics", label: "Analytics", icon: BarChart3 },
-  { key: "agents", label: "Agent Activity", icon: Users },
-];
-
-const PLATFORMS = [
-  { key: "instagram", label: "Instagram" },
-  { key: "facebook", label: "Facebook" },
-  { key: "whatsapp", label: "WhatsApp" },
-  { key: "email", label: "Email" },
+  { key: "chats", label: "Conversations", icon: MessageSquare },
+  { key: "analytics", label: "Statistiques", icon: BarChart3 },
+  { key: "agents", label: "Activité des agents", icon: Users },
 ];
 
 /* ── Conversation list ordering (lead insights) ── */
@@ -228,7 +211,10 @@ const ManagerDashboard = () => {
   const queryClient = useQueryClient();
 
   /* ── Top-level tab ── */
-  const [activeMainTab, setActiveMainTab] = useState("chats");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("vue");
+  const activeMainTab = TABS.some(tab => tab.key === requestedTab) ? requestedTab : "chats";
+  const setActiveMainTab = (vue) => setSearchParams({ vue });
 
   /* ════════════════════════════════════════
      CHAT STATE
@@ -254,11 +240,9 @@ const ManagerDashboard = () => {
   });
   const [unreadConvIds, setUnreadConvIds] = useState(new Set());
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchDebounced, setSearchDebounced] = useState("");
-  const [loadingOlder, setLoadingOlder] = useState(false);
+  const searchTerm = useDeferredValue(searchQuery);
   const socketRef = useRef(null);
   const messagesEndRef = useRef(null);
-  const skipAutoScrollRef = useRef(false);
   const audioCtxRef = useRef(null);
   const activeTabRef = useRef(activeTab);
   const selectedConvRef = useRef(selectedConv);
@@ -289,77 +273,7 @@ const ManagerDashboard = () => {
     data: conversations = [],
     isLoading: convLoading,
     error: convError,
-  } = useQuery({
-    queryKey: ["conversations", activeTab],
-    queryFn: async ({ queryKey }) => {
-      const [, tab] = queryKey;
-      const token = user?.token;
-      if (!token) return [];
-      const opts = {
-        headers: { Authorization: `Bearer ${token}` },
-        timeout: 60000,
-      };
-      let newConvs = [];
-      if (tab === "instagram") {
-        const res = await axios.get(
-          "/api/instagram/conversations?slim=1",
-          opts,
-        );
-        newConvs = res.data.conversations || [];
-      } else if (tab === "facebook") {
-        const res = await axios.get("/api/facebook/conversations?slim=1", opts);
-        newConvs = res.data.conversations || [];
-      } else if (tab === "whatsapp") {
-        const res = await axios.get("/api/whatsapp/conversations?slim=1", opts);
-        newConvs = res.data.conversations || [];
-      } else if (tab === "email") {
-        const res = await axios.get("/api/email/conversations", opts);
-        newConvs = res.data.conversations || [];
-      }
-      const cached = queryClient.getQueryData(["conversations", tab]) || [];
-      const socketOnly = cached.filter(
-        (c) =>
-          c._fromSocket &&
-          !newConvs.some(
-            (n) =>
-              n.id === c.id ||
-              n.participants?.some((p) =>
-                c.participants?.some((cp) => cp.id === p.id),
-              ),
-          ),
-      );
-      const mergedConvs = newConvs.map((newConv) => {
-        const cachedConv = cached.find((c) => c.id === newConv.id);
-        if (!cachedConv) return newConv;
-        const mergedMessages =
-          cachedConv.messages?.length > 0
-            ? cachedConv.messages
-            : newConv.messages;
-        const serverTime = new Date(newConv.lastMessage?.time || 0).getTime();
-        const cachedTime = new Date(
-          cachedConv.lastMessage?.time || 0,
-        ).getTime();
-        const mergedLastMessage =
-          cachedTime > serverTime
-            ? cachedConv.lastMessage
-            : newConv.lastMessage;
-        return {
-          ...newConv,
-          messages: mergedMessages,
-          lastMessage: mergedLastMessage,
-          _messagesLoaded:
-            cachedConv._messagesLoaded || newConv._messagesLoaded,
-        };
-      });
-      return [...socketOnly, ...mergedConvs];
-    },
-    enabled: !!user?.token && activeMainTab === "chats",
-    placeholderData: keepPreviousData,
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
-    retry: (failureCount, error) =>
-      error?.response?.status === 401 ? false : failureCount < 1,
-  });
+  } = useConversationList(activeTab, user, activeMainTab === "chats");
 
   const fetchError =
     convError?.response?.data?.message || convError?.message || null;
@@ -371,12 +285,6 @@ const ManagerDashboard = () => {
       navigate("/login");
     }
   }, [convError, logout, navigate]);
-
-  // Debounce search
-  useEffect(() => {
-    const t = setTimeout(() => setSearchDebounced(searchQuery), 200);
-    return () => clearTimeout(t);
-  }, [searchQuery]);
 
   // Remember the list ordering per browser
   useEffect(() => {
@@ -475,7 +383,7 @@ const ManagerDashboard = () => {
             _fromSocket: true,
           };
           queryClient.setQueryData(
-            ["conversations", currentTab],
+            conversationKey(currentTab, user?._id),
             (prev = []) => [tempConv, ...(prev || [])],
           );
         }
@@ -484,14 +392,14 @@ const ManagerDashboard = () => {
           setTimeout(
             () =>
               queryClient.invalidateQueries({
-                queryKey: ["conversations", currentTab],
+                queryKey: conversationKey(currentTab, user?._id),
               }),
             5000,
           );
           setTimeout(
             () =>
               queryClient.invalidateQueries({
-                queryKey: ["conversations", currentTab],
+                queryKey: conversationKey(currentTab, user?._id),
               }),
             15000,
           );
@@ -539,7 +447,7 @@ const ManagerDashboard = () => {
 
         if (isKnown) {
           queryClient.setQueryData(
-            ["conversations", currentTab],
+            conversationKey(currentTab, user?._id),
             (prev = []) =>
               (prev || []).map((c) => {
                 const matches =
@@ -654,7 +562,7 @@ const ManagerDashboard = () => {
         }
 
         queryClient.setQueryData(
-          ["conversations", currentTab],
+          conversationKey(currentTab, user?._id),
           (prev = []) =>
             (prev || []).map((c) => {
               const matches =
@@ -693,19 +601,9 @@ const ManagerDashboard = () => {
     return () => socket.disconnect();
   }, [user?.token, user?._id]); // eslint-disable-line
 
-  // Scroll to bottom — unless we just prepended older messages, in which
-  // case jumping to the bottom would lose the user's place.
-  useEffect(() => {
-    if (skipAutoScrollRef.current) {
-      skipAutoScrollRef.current = false;
-      return;
-    }
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [selectedConv?.messages?.length]);
-
   const fetchConversations = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ["conversations", activeTab] });
-  }, [activeTab, queryClient]);
+    queryClient.invalidateQueries({ queryKey: conversationKey(activeTab, user?._id) });
+  }, [activeTab, queryClient, user?._id]);
 
   // Classifications
   const fetchClassifications = useCallback(async () => {
@@ -716,6 +614,7 @@ const ManagerDashboard = () => {
         params: { platform: activeTab },
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (activeTabRef.current !== activeTab) return;
       setClassifications(res.data.classifications || {});
       setAppointments(res.data.appointments || {});
       setDossiers(res.data.dossiers || {});
@@ -737,6 +636,7 @@ const ManagerDashboard = () => {
         params: { platform: activeTab },
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (activeTabRef.current !== activeTab) return;
       setLocks(res.data.locks || {});
     } catch (error) {
       if (error.response?.status === 401) {
@@ -832,8 +732,8 @@ const ManagerDashboard = () => {
         (conv) => (lookupBy(dossiers, conv)?.typologie || "") === wanted,
       );
     }
-    if (searchDebounced.trim()) {
-      const q = searchDebounced.toLowerCase();
+    if (searchTerm.trim()) {
+      const q = searchTerm.toLowerCase();
       filtered = filtered.filter((conv) => {
         const name =
           conv.participants
@@ -859,7 +759,7 @@ const ManagerDashboard = () => {
     classFilter,
     dossiers,
     typologyFilter,
-    searchDebounced,
+    searchTerm,
     sortMode,
     getInsight,
   ]);
@@ -883,140 +783,9 @@ const ManagerDashboard = () => {
     }
   }, [activeTab, activeMainTab, fetchClassifications, fetchChatLocks]);
 
-  // Lazy-load messages
-  const handleSelectConv = useCallback(
-    async (conv) => {
-      setSelectedConv(conv);
-      setUnreadConvIds((prev) => {
-        if (!prev.has(conv.id)) return prev;
-        const next = new Set(prev);
-        next.delete(conv.id);
-        return next;
-      });
-
-      if (!conv._messagesLoaded) {
-        const platform = activeTabRef.current;
-        let endpoint;
-        if (platform === "facebook")
-          endpoint = "/api/facebook/messages-paged";
-        else if (platform === "instagram")
-          endpoint = "/api/instagram/messages-paged";
-        else if (platform === "whatsapp")
-          endpoint = "/api/whatsapp/messages-paged";
-        else return;
-
-        try {
-          const participantId = conv.participants?.[0]?.id;
-
-          const loadAndMerge = async () => {
-            const res = await axios.get(endpoint, {
-              params: { conversationId: conv.id, participantId, limit: 30 },
-              headers: { Authorization: `Bearer ${user?.token}` },
-            });
-
-            const loadedMessages = res.data.messages || [];
-            const cachedConvs =
-              queryClient.getQueryData(["conversations", platform]) || [];
-            const currentCached = cachedConvs.find((c) => c.id === conv.id);
-            const existingMessages =
-              currentCached?.messages ||
-              selectedConvRef.current?.messages ||
-              [];
-
-            const merged = [...loadedMessages];
-            existingMessages.forEach((em) => {
-              if (!merged.some((m) => m.id === em.id)) merged.push(em);
-            });
-            merged.sort((a, b) => new Date(a.time) - new Date(b.time));
-
-            setSelectedConv((prev) => {
-              if (!prev || prev.id !== conv.id) return prev;
-              return {
-                ...prev,
-                messages: merged,
-                _hasMoreMessages: res.data.hasMore,
-                _messagesLoaded: true,
-              };
-            });
-
-            queryClient.setQueryData(
-              ["conversations", platform],
-              (prevConvs = []) =>
-                prevConvs.map((c) =>
-                  c.id === conv.id
-                    ? { ...c, _messagesLoaded: true, messages: merged }
-                    : c,
-                ),
-            );
-            return res.data;
-          };
-
-          const first = await loadAndMerge();
-
-          // Server still pulling this thread's history from Meta — pick the
-          // new rows up once, a beat later.
-          if (first.refreshSuggested) {
-            setTimeout(() => {
-              if (selectedConvRef.current?.id === conv.id) {
-                loadAndMerge().catch(() => {});
-              }
-            }, 4000);
-          }
-        } catch (err) {
-          console.error("Failed to fetch messages:", err.message);
-        }
-      }
-    },
-    [user?.token, queryClient],
-  );
-
-  // Load a page of older messages via the `before` cursor on /messages-paged.
-  // (This dashboard is read-only — the old dead sendReply was removed; it
-  // referenced reply state that never existed in this component.)
-  const loadOlderMessages = useCallback(async () => {
-    const conv = selectedConvRef.current;
-    const platform = activeTabRef.current;
-    if (!conv || loadingOlder) return;
-    let endpoint;
-    if (platform === "facebook") endpoint = "/api/facebook/messages-paged";
-    else if (platform === "instagram")
-      endpoint = "/api/instagram/messages-paged";
-    else if (platform === "whatsapp") endpoint = "/api/whatsapp/messages-paged";
-    else return; // email has no paged endpoint
-
-    const oldest = (conv.messages || [])[0];
-    if (!oldest?.time) return;
-
-    setLoadingOlder(true);
-    try {
-      const participantId = conv.participants?.[0]?.id;
-      const res = await axios.get(endpoint, {
-        params: {
-          conversationId: conv.id,
-          participantId,
-          limit: 30,
-          before: oldest.time,
-        },
-        headers: { Authorization: `Bearer ${user?.token}` },
-      });
-      const older = res.data.messages || [];
-      skipAutoScrollRef.current = true; // prepending — keep scroll position
-      setSelectedConv((prev) => {
-        if (!prev || prev.id !== conv.id) return prev;
-        const existingIds = new Set((prev.messages || []).map((m) => m.id));
-        const newOnes = older.filter((m) => !existingIds.has(m.id));
-        return {
-          ...prev,
-          messages: [...newOnes, ...(prev.messages || [])],
-          _hasMoreMessages: res.data.hasMore,
-        };
-      });
-    } catch (err) {
-      console.error("Failed to load older messages:", err.message);
-    } finally {
-      setLoadingOlder(false);
-    }
-  }, [user?.token, loadingOlder]);
+  const { handleSelectConv, loadOlderMessages, loadingOlder, historyFailed } = useThreadHistory({
+    user, platform: activeTab, selectedConv, activeTabRef, selectedConvRef, setSelectedConv, setUnreadConvIds, messagesEndRef,
+  });
 
   /* ════════════════════════════════════════════════════════════════════
      ANALYTICS LOGIC
@@ -1039,7 +808,7 @@ const ManagerDashboard = () => {
             axios.get(`/api/analytics/ad-attribution?range=${range}`, {
               headers: { Authorization: `Bearer ${token}` },
             }),
-            axios.get(`/api/analytics/appointments?range=${range}`, {
+            axios.get(appointmentsUrl({ range, limit: 4 }), {
               headers: { Authorization: `Bearer ${token}` },
             }),
           ]);
@@ -1061,13 +830,6 @@ const ManagerDashboard = () => {
       fetchAnalytics(analyticsRange);
     }
   }, [activeMainTab, analyticsRange, fetchAnalytics]);
-
-  const platformPieData = analytics
-    ? (analytics.byPlatform || []).map((p) => ({
-        name: p._id,
-        value: p.count,
-      }))
-    : [];
 
   /* ════════════════════════════════════════════════════════════════════
      AGENT ACTIVITY LOGIC
@@ -1139,10 +901,6 @@ const ManagerDashboard = () => {
         from { opacity: 0; transform: translateY(14px); }
         to { opacity: 1; transform: translateY(0); }
       }
-      @keyframes mgrSlideIn {
-        from { opacity: 0; transform: translateX(-10px); }
-        to { opacity: 1; transform: translateX(0); }
-      }
       @keyframes mgrShimmer {
         0% { background-position: -200% center; }
         100% { background-position: 200% center; }
@@ -1188,486 +946,43 @@ const ManagerDashboard = () => {
   /* ════════════════════════════════════════════════════════════════════
      TIME HELPER
      ════════════════════════════════════════════════════════════════════ */
-  const timeAgo = (t) => {
-    if (!t) return "";
-    const diff = Date.now() - new Date(t).getTime();
-    if (diff < 60000) return "just now";
-    if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
-    if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
-    if (diff < 604800000) return `${Math.floor(diff / 86400000)}d ago`;
-    return new Date(t).toLocaleDateString();
-  };
 
   /* ════════════════════════════════════════════════════════════════════
      RENDER
      ════════════════════════════════════════════════════════════════════ */
 
-  const isChat = activeMainTab === "chats";
   const selectedInsight = selectedConv ? getInsight(selectedConv) : null;
 
   return (
-    <DashboardLayout noPadding={isChat}>
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          height: "100vh",
-          fontFamily: "'Hanken Grotesk', sans-serif",
-          background: "var(--gradient-bg)",
-          overflow: "hidden",
-        }}
-      >
-        {/* ── Accent shimmer line ── */}
-        <div
-          style={{
-            height: "3px",
-            background:
-              "linear-gradient(90deg, transparent, var(--accent), var(--accent-alt), var(--accent), transparent)",
-            backgroundSize: "200% auto",
-            animation: "mgrShimmer 4s linear infinite",
-            flexShrink: 0,
-          }}
-        />
-
-        {/* ── Header with main tabs ── */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            padding: "12px 28px",
-            borderBottom: "1px solid var(--border-primary)",
-            backgroundColor: "var(--bg-nav)",
-            gap: "12px",
-            flexWrap: "wrap",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-            <h2
-              style={{
-                margin: 0,
-                fontFamily: "'Fraunces', Georgia, serif",
-                fontSize: "20px",
-                fontWeight: 400,
-                color: "var(--text-primary)",
-                letterSpacing: "0.3px",
-              }}
-            >
-              📊 Manager Dashboard
-            </h2>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "4px 12px",
-                borderRadius: "6px",
-                backgroundColor: "var(--bg-card)",
-                border: "1px solid var(--border-secondary)",
-                fontSize: "10px",
-                color: "var(--text-secondary)",
-                letterSpacing: "1.5px",
-                textTransform: "uppercase",
-                fontWeight: 700,
-              }}
-            >
-              <span
-                style={{
-                  width: "6px",
-                  height: "6px",
-                  borderRadius: "50%",
-                  backgroundColor:
-                    connectionStatus === "connected" ? "#5FBF8A" : "#E2685F",
-                  boxShadow:
-                    connectionStatus === "connected"
-                      ? "0 0 8px rgba(95,191,138,0.6)"
-                      : "0 0 8px rgba(226,104,95,0.6)",
-                }}
-              />
-              {connectionStatus === "connected" ? "LIVE" : "OFFLINE"}
-            </div>
+    <DashboardLayout noPadding>
+      <div className="inbox-workspace">
+        <header className="manager-heading">
+          <div className="manager-heading-title">
+            <h1>Supervision</h1>
+            <span className="connection-state" data-online={connectionStatus === "connected"}>
+              {connectionStatus === "connected" ? "En direct" : connectionStatus === "connecting" ? "Connexion…" : "Hors ligne"}
+            </span>
           </div>
-
-          {/* Main Tabs */}
-          <div
-            style={{
-              display: "flex",
-              gap: "3px",
-              backgroundColor: "var(--bg-card)",
-              borderRadius: "10px",
-              padding: "4px",
-              border: "1px solid var(--border-primary)",
-            }}
-          >
-            {TABS.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.key}
-                  className="mgr-main-tab"
-                  onClick={() => {
-                    setActiveMainTab(tab.key);
-                    if (tab.key !== "chats") setSelectedConv(null);
-                  }}
-                  style={{
-                    padding: "8px 16px",
-                    border: "none",
-                    borderRadius: "7px",
-                    backgroundColor:
-                      activeMainTab === tab.key
-                        ? "var(--bg-hover)"
-                        : "transparent",
-                    color:
-                      activeMainTab === tab.key
-                        ? "var(--accent)"
-                        : "var(--text-faint)",
-                    cursor: "pointer",
-                    fontSize: "12px",
-                    fontWeight: activeMainTab === tab.key ? 700 : 600,
-                    fontFamily: "'Hanken Grotesk', sans-serif",
-                    transition: "all 0.2s ease",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    ...(activeMainTab === tab.key
-                      ? {
-                          boxShadow:
-                            "0 2px 10px rgba(0,0,0,0.15), inset 0 1px 0 var(--accent-border)",
-                        }
-                      : {}),
-                  }}
-                >
-                  <Icon size={15} />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
+          <div className="view-switch" role="group" aria-label="Vue de supervision">
+            {TABS.map(({ key, label, icon: Icon }) => <button type="button" key={key} aria-pressed={activeMainTab === key}
+              onClick={() => { setActiveMainTab(key); if (key !== "chats") setSelectedConv(null); }}>
+              <Icon size={15} /> {label}
+            </button>)}
           </div>
-        </div>
+        </header>
 
         {/* ══════════════════════════════════════
            TAB: CHATS
            ══════════════════════════════════════ */}
         {activeMainTab === "chats" && (
           <>
-            {/* Platform sub-tabs */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                padding: "8px 28px",
-                borderBottom: "1px solid var(--border-primary)",
-                backgroundColor: "var(--bg-secondary)",
-                gap: "8px",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  gap: "3px",
-                  backgroundColor: "var(--bg-card)",
-                  borderRadius: "10px",
-                  padding: "4px",
-                  border: "1px solid var(--border-primary)",
-                }}
-              >
-                {PLATFORMS.map((p) => (
-                  <button
-                    key={p.key}
-                    className="mgr-tab-btn"
-                    style={{
-                      padding: "7px 14px",
-                      border: "none",
-                      borderRadius: "7px",
-                      backgroundColor:
-                        activeTab === p.key
-                          ? "var(--bg-hover)"
-                          : "transparent",
-                      color:
-                        activeTab === p.key
-                          ? "var(--accent)"
-                          : "var(--text-faint)",
-                      cursor: "pointer",
-                      fontSize: "12px",
-                      fontWeight: activeTab === p.key ? 700 : 600,
-                      fontFamily: "'Hanken Grotesk', sans-serif",
-                      transition: "all 0.2s ease",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      ...(activeTab === p.key
-                        ? {
-                            boxShadow:
-                              "0 2px 10px rgba(0,0,0,0.15), inset 0 1px 0 var(--accent-border)",
-                          }
-                        : {}),
-                    }}
-                    onClick={() => {
-                      setActiveTab(p.key);
-                      setSelectedConv(null);
-                    }}
-                  >
-                    <PlatformIcon platform={p.key} size={16} />
-                    <span>{p.label}</span>
-                    {unreadCounts[p.key] > 0 && (
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          backgroundColor: "var(--danger)",
-                          color: "#fff",
-                          borderRadius: "4px",
-                          minWidth: "16px",
-                          height: "16px",
-                          fontSize: "9px",
-                          fontWeight: 700,
-                          padding: "0 4px",
-                        }}
-                      >
-                        {unreadCounts[p.key]}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Chat layout */}
-            <div
-              style={{
-                display: "flex",
-                flex: "1 1 0%",
-                minHeight: 0,
-                overflow: "hidden",
-              }}
-            >
-              {/* ── Conversation Sidebar ── */}
-              <div
-                style={{
-                  width: "370px",
-                  minWidth: "310px",
-                  borderRight: "1px solid var(--border-primary)",
-                  display: "flex",
-                  flexDirection: "column",
-                  backgroundColor: "var(--bg-secondary)",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "14px 20px",
-                    borderBottom: "1px solid var(--border-primary)",
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 700,
-                      color: "var(--text-faint)",
-                      textTransform: "uppercase",
-                      letterSpacing: "2px",
-                    }}
-                  >
-                    Conversations
-                  </span>
-                  <button
-                    className="mgr-refresh-icon"
-                    onClick={fetchConversations}
-                    style={{
-                      border: "none",
-                      background: "transparent",
-                      cursor: "pointer",
-                      color: "var(--text-faint)",
-                      borderRadius: "6px",
-                      width: "30px",
-                      height: "30px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      transition: "all 0.35s ease",
-                    }}
-                    title="Refresh"
-                  >
-                    <RefreshCw size={15} />
-                  </button>
-                </div>
-
-                {/* Search */}
-                <div style={{ padding: "10px 14px 4px" }}>
-                  <div className="conv-search-wrap">
-                    <Search size={14} className="conv-search-icon" />
-                    <input
-                      className="conv-search-input"
-                      type="text"
-                      placeholder="Search conversations…"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                {/* Sort order */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    padding: "6px 14px 8px",
-                  }}
-                >
-                  <label
-                    htmlFor="mgr-sort-mode"
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      color: "var(--text-faint)",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    Trier :
-                  </label>
-                  <select
-                    id="mgr-sort-mode"
-                    className="mgr-sort-select"
-                    value={sortMode}
-                    onChange={(e) => setSortMode(e.target.value)}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      padding: "4px 8px",
-                      border: "1px solid var(--border-primary)",
-                      borderRadius: "6px",
-                      backgroundColor: "var(--bg-card)",
-                      color: "var(--text-primary)",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      fontFamily: "'Hanken Grotesk', sans-serif",
-                      outline: "none",
-                    }}
-                  >
-                    {SORT_MODES.map((m) => (
-                      <option key={m.key} value={m.key}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Classification Filter */}
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "4px",
-                    padding: "10px 14px",
-                    borderBottom: "1px solid var(--border-primary)",
-                    flexWrap: "wrap",
-                    backgroundColor: "var(--bg-nav)",
-                  }}
-                >
-                  {[{ key: "all", label: "Toutes" }, ...STAGES].map((f) => (
-                    <button
-                      key={f.key}
-                      className="mgr-filter-pill"
-                      onClick={() => setClassFilter(f.key)}
-                      style={{
-                        padding: "4px 9px",
-                        border: "1px solid var(--border-primary)",
-                        borderRadius: "5px",
-                        cursor: "pointer",
-                        fontSize: "10px",
-                        fontWeight: 600,
-                        color: "var(--text-faint)",
-                        backgroundColor: "transparent",
-                        transition: "all 0.15s ease",
-                        display: "flex",
-                        alignItems: "center",
-                        fontFamily: "'Hanken Grotesk', sans-serif",
-                        ...(classFilter === f.key
-                          ? {
-                              backgroundColor:
-                                f.key === "all"
-                                  ? "var(--accent)"
-                                  : CLASSIFICATION_COLORS[f.key] ||
-                                    "var(--accent)",
-                              color: "#fff",
-                              fontWeight: 700,
-                              borderColor: "transparent",
-                            }
-                          : {}),
-                      }}
-                    >
-                      {f.key !== "all" && (
-                        <span
-                          style={{
-                            display: "inline-block",
-                            width: 6,
-                            height: 6,
-                            borderRadius: "50%",
-                            backgroundColor:
-                              CLASSIFICATION_COLORS[f.key] || "transparent",
-                            marginRight: 5,
-                          }}
-                        />
-                      )}
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Typologie filter — eight values plus "not recorded" */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "8px 14px",
-                    borderBottom: "1px solid var(--border-primary)",
-                    backgroundColor: "var(--bg-nav)",
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 10,
-                      fontWeight: 700,
-                      textTransform: "uppercase",
-                      letterSpacing: 0.6,
-                      color: "var(--text-faint)",
-                    }}
-                  >
-                    Typologie :
-                  </span>
-                  <select
-                    className="mgr-class-dropdown"
-                    value={typologyFilter}
-                    onChange={(e) => setTypologyFilter(e.target.value)}
-                    style={{
-                      flex: 1,
-                      padding: "3px 6px",
-                      border: "1px solid var(--border-primary)",
-                      borderRadius: "4px",
-                      fontSize: "10px",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      backgroundColor: "var(--bg-secondary)",
-                      outline: "none",
-                      fontFamily: "'Hanken Grotesk', sans-serif",
-                      color:
-                        typologyFilter === "all"
-                          ? "var(--text-primary)"
-                          : "var(--accent)",
-                    }}
-                  >
-                    <option value="all">Toutes les typologies</option>
-                    <option value="none">Non renseignée</option>
-                    {TYPOLOGIES.map((t) => (
-                      <option key={t.key} value={t.key}>{t.label}</option>
-                    ))}
-                  </select>
-                </div>
-
+            <ChannelSelector active={activeTab} unread={unreadCounts}
+              onChange={key => { if (key !== activeTab) { activeTabRef.current = key; selectedConvRef.current = null; setActiveTab(key); setSelectedConv(null); } }} />
+            <div className={"conversation-workbench" + (selectedConv ? " has-thread" : "")}>
+              <div className="conversation-pane">
+                <ConversationTools count={sortedConversations.length} loading={convLoading} refresh={fetchConversations}
+                search={searchQuery} setSearch={setSearchQuery} sort={sortMode} setSort={setSortMode}
+                stage={classFilter} setStage={setClassFilter} typology={typologyFilter} setTypology={setTypologyFilter} />
                 {/* Conversation Items */}
                 <div
                   className="mgr-conv-scroll"
@@ -1735,11 +1050,11 @@ const ManagerDashboard = () => {
                           Error: {fetchError}
                         </span>
                       ) : (
-                        "No conversations found"
+                        "Aucune discussion trouvée."
                       )}
                     </div>
                   ) : (
-                    sortedConversations.map((conv, index) => {
+                    sortedConversations.map((conv) => {
                       const cls =
                         lookupBy(classifications, conv) || DEFAULT_STAGE;
                       const isSelected = selectedConv?.id === conv.id;
@@ -1771,9 +1086,16 @@ const ManagerDashboard = () => {
                             }`,
                             animation: isUnread && !isSelected
                               ? "mgrNewMsgPulse 2.5s ease-in-out 3"
-                              : `mgrSlideIn 0.35s ease-out ${Math.min(index * 0.04, 0.4)}s both`,
+                              : undefined,
                           }}
-                          onClick={() => handleSelectConv(conv)}
+                          role="button" tabIndex={0} aria-pressed={isSelected}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          handleSelectConv(conv);
+                        }
+                      }}
+                      onClick={() => handleSelectConv(conv)}
                         >
                           <div
                             style={{
@@ -1935,7 +1257,7 @@ const ManagerDashboard = () => {
                                 textOverflow: "ellipsis",
                               }}
                             >
-                              {conv.lastMessage?.text || "No messages"}
+                              {conv.lastMessage?.text || "Aucun message"}
                             </p>
                             <div
                               style={{
@@ -1953,7 +1275,7 @@ const ManagerDashboard = () => {
                                   whiteSpace: "nowrap",
                                 }}
                               >
-                                {timeAgo(conv.lastMessage?.time)}
+                                {conversationTime(conv.lastMessage?.time)}
                               </small>
                               {insight && (
                                 <span
@@ -2011,33 +1333,12 @@ const ManagerDashboard = () => {
                 </div>
               </div>
 
-              {/* ── Message View ── */}
-              <div
-                style={{
-                  flex: 1,
-                  display: "flex",
-                  flexDirection: "column",
-                  minWidth: 0,
-                  background: "var(--gradient-msg)",
-                }}
-              >
+              <div className="thread-pane">
                 {selectedConv ? (
                   <>
-                    {/* Message Header */}
-                    <div
-                      style={{
-                        padding: "14px 24px",
-                        borderBottom: "1px solid var(--border-primary)",
-                        backgroundColor: "var(--bg-secondary)",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "12px",
-                        }}
-                      >
+                    <div className="thread-heading">
+                      <button type="button" className="back-to-list" onClick={() => setSelectedConv(null)}><ArrowLeft size={16} /> Discussions</button>
+                      <div className="manager-thread-actions">
                         {selectedConv.participants?.[0]?.profilePicUrl && (
                           <img
                             src={
@@ -2087,83 +1388,9 @@ const ManagerDashboard = () => {
                           {activeTab.charAt(0).toUpperCase() +
                             activeTab.slice(1)}
                         </span>
-                        <select
-                          value={
-                            lookupBy(classifications, selectedConv) ||
-                            "non_classifie"
-                          }
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            updateClassification(selectedConv.id, {
-                              classification: e.target.value,
-                            }).catch(() => {})
-                          }
-                          className="mgr-class-dropdown"
-                          style={{
-                            padding: "2px 6px",
-                            border:
-                              "1px solid var(--border-primary)",
-                            borderRadius: "4px",
-                            fontSize: "9px",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                            backgroundColor: "var(--bg-secondary)",
-                            outline: "none",
-                            textTransform: "uppercase",
-                            letterSpacing: "0.3px",
-                            fontFamily:
-                              "'Hanken Grotesk', sans-serif",
-                            color:
-                              CLASSIFICATION_COLORS[
-                                lookupBy(classifications, selectedConv) ||
-                                  "non_classifie"
-                              ],
-                            borderColor:
-                              CLASSIFICATION_COLORS[
-                                lookupBy(classifications, selectedConv) ||
-                                  "non_classifie"
-                              ] + "55",
-                          }}
-                        >
-                          {STAGES.map((s) => (
-                            <option key={s.key} value={s.key}>{s.label}</option>
-                          ))}
-                        </select>
-                        {/* Typologie of the request, beside the stage */}
-                        <select
-                          value={lookupBy(dossiers, selectedConv)?.typologie || ""}
-                          onChange={(e) =>
-                            updateClassification(selectedConv.id, {
-                              typologie: e.target.value,
-                            }).catch(() => {})
-                          }
-                          className="mgr-class-dropdown"
-                          title="Typologie de la demande"
-                          style={{
-                            padding: "2px 6px",
-                            border: "1px solid var(--border-primary)",
-                            borderRadius: "4px",
-                            fontSize: "9px",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                            backgroundColor: "var(--bg-secondary)",
-                            outline: "none",
-                            textTransform: "uppercase",
-                            letterSpacing: "0.3px",
-                            fontFamily: "'Hanken Grotesk', sans-serif",
-                            color: lookupBy(dossiers, selectedConv)?.typologie
-                              ? "var(--accent)"
-                              : "var(--text-muted)",
-                            borderColor: lookupBy(dossiers, selectedConv)?.typologie
-                              ? "var(--accent)"
-                              : "var(--border-primary)",
-                          }}
-                        >
-                          <option value="">Typologie ?</option>
-                          {TYPOLOGIES.map((t) => (
-                            <option key={t.key} value={t.key}>{t.label}</option>
-                          ))}
-                        </select>
+                        <ThreadFields stage={lookupBy(classifications, selectedConv) || DEFAULT_STAGE}
+                          typology={lookupBy(dossiers, selectedConv)?.typologie}
+                          onChange={patch => updateClassification(selectedConv.id, patch).catch(() => {})} />
                         {lookupBy(dossiers, selectedConv)?.isPriority && (
                           <span style={mgrChip("#E3A63C")} title="Dossier prioritaire">
                             ★ Prioritaire
@@ -2171,7 +1398,7 @@ const ManagerDashboard = () => {
                         )}
                         {lookupBy(appointments, selectedConv) && (
                           <span style={mgrChip("#A98BD6")} title="Rendez-vous fixé">
-                            📅{" "}
+                            <CalendarDays size={13} />{" "}
                             {new Date(lookupBy(appointments, selectedConv)).toLocaleString("fr-FR", {
                               day: "numeric",
                               month: "short",
@@ -2189,7 +1416,7 @@ const ManagerDashboard = () => {
                           title="Dossier client : typologie, PAX, facture, priorité, RDV"
                           onClick={() => setDossierOpen((v) => !v)}
                         >
-                          📁 Dossier
+                          <FolderOpen size={14} /> Dossier
                         </button>
                         <button
                           className="mgr-delete-btn"
@@ -2232,7 +1459,7 @@ const ManagerDashboard = () => {
                                 },
                               );
                               queryClient.setQueryData(
-                                ["conversations", activeTab],
+                                conversationKey(activeTab, user?._id),
                                 (prev = []) =>
                                   (prev || []).filter(
                                     (c) =>
@@ -2354,6 +1581,8 @@ const ManagerDashboard = () => {
                         gap: "8px",
                       }}
                     >
+                      <ThreadStatus conversation={selectedConv} platform={activeTab} failed={historyFailed}
+                        onRetry={() => handleSelectConv({ ...selectedConv, _historyAt: 0 })} />
                       {selectedConv._hasMoreMessages &&
                         activeTab !== "email" && (
                           <button
@@ -2435,7 +1664,6 @@ const ManagerDashboard = () => {
                                   ? "var(--msg-received-color)"
                                   : "var(--bg-primary)",
                               opacity: msg.sending ? 0.5 : 1,
-                              animation: `mgrFadeUp 0.3s ease-out ${Math.min(idx * 0.02, 0.3)}s both`,
                             }}
                           >
                             <small
@@ -2791,45 +2019,7 @@ const ManagerDashboard = () => {
                     </div>
                   </>
                 ) : (
-                  <div
-                    style={{
-                      flex: 1,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <div style={{ textAlign: "center" }}>
-                      <div
-                        style={{
-                          fontSize: "52px",
-                          color: "var(--border-primary)",
-                          marginBottom: "16px",
-                        }}
-                      >
-                        ◈
-                      </div>
-                      <p
-                        style={{
-                          color: "var(--text-faint)",
-                          fontSize: "15px",
-                          fontWeight: 600,
-                          margin: "0 0 6px",
-                        }}
-                      >
-                        Select a conversation
-                      </p>
-                      <p
-                        style={{
-                          color: "var(--text-dim)",
-                          fontSize: "12px",
-                          margin: 0,
-                        }}
-                      >
-                        Choose from the sidebar to begin
-                      </p>
-                    </div>
-                  </div>
+                  <EmptyThread />
                 )}
               </div>
             </div>
@@ -3014,162 +2204,9 @@ const ManagerDashboard = () => {
                   </div>
                 </div>
 
-                {/* Charts */}
-                <div className="charts-grid">
-                  {/* Daily Volume */}
-                  <div className="chart-card">
-                    <div className="chart-card-title">
-                      Daily Volume
-                    </div>
-                    <ResponsiveContainer width="100%" height={200}>
-                      <BarChart
-                        data={analytics?.dailyData || []}
-                        margin={{
-                          top: 0,
-                          right: 0,
-                          left: -20,
-                          bottom: 0,
-                        }}
-                      >
-                        <XAxis
-                          dataKey="date"
-                          tick={{
-                            fontSize: 11,
-                            fill: "var(--text-faint)",
-                          }}
-                        />
-                        <YAxis
-                          tick={{
-                            fontSize: 11,
-                            fill: "var(--text-faint)",
-                          }}
-                          allowDecimals={false}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            background: "var(--bg-card)",
-                            border:
-                              "1px solid var(--border-primary)",
-                            borderRadius: 8,
-                            fontSize: 12,
-                          }}
-                          cursor={{ fill: "var(--bg-hover)" }}
-                        />
-                        <Bar
-                          dataKey="total"
-                          fill="#E8833A"
-                          radius={[4, 4, 0, 0]}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  {/* Platform Pie */}
-                  <div className="chart-card">
-                    <div className="chart-card-title">
-                      By Platform
-                    </div>
-                    {platformPieData.length === 0 ? (
-                      <div
-                        style={{
-                          textAlign: "center",
-                          padding: "40px 0",
-                          color: "var(--text-faint)",
-                          fontSize: 13,
-                        }}
-                      >
-                        No data
-                      </div>
-                    ) : (
-                      <ResponsiveContainer
-                        width="100%"
-                        height={240}
-                      >
-                        <PieChart>
-                          <Pie
-                            data={platformPieData}
-                            cx="35%"
-                            cy="50%"
-                            innerRadius={45}
-                            outerRadius={75}
-                            paddingAngle={3}
-                            dataKey="value"
-                            label={({
-                              percent,
-                              cx: pcx,
-                              cy: pcy,
-                              midAngle,
-                              outerRadius: or,
-                            }) => {
-                              const RADIAN = Math.PI / 180;
-                              const radius = or + 18;
-                              const x =
-                                pcx +
-                                radius *
-                                  Math.cos(-midAngle * RADIAN);
-                              const y =
-                                pcy +
-                                radius *
-                                  Math.sin(-midAngle * RADIAN);
-                              return (
-                                <text
-                                  x={x}
-                                  y={y}
-                                  fill="var(--text-faint)"
-                                  textAnchor={
-                                    x > pcx ? "start" : "end"
-                                  }
-                                  dominantBaseline="central"
-                                  fontSize={11}
-                                  fontWeight={600}
-                                >
-                                  {`${(percent * 100).toFixed(0)}%`}
-                                </text>
-                              );
-                            }}
-                            labelLine={false}
-                          >
-                            {platformPieData.map((_, idx) => (
-                              <Cell
-                                key={idx}
-                                fill={
-                                  CHART_COLORS[
-                                    idx % CHART_COLORS.length
-                                  ]
-                                }
-                              />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            contentStyle={{
-                              background: "var(--bg-card)",
-                              border:
-                                "1px solid var(--border-primary)",
-                              borderRadius: 8,
-                              fontSize: 12,
-                            }}
-                          />
-                          <Legend
-                            layout="vertical"
-                            align="right"
-                            verticalAlign="middle"
-                            iconType="circle"
-                            iconSize={8}
-                            formatter={(value) =>
-                              value.charAt(0).toUpperCase() +
-                              value.slice(1)
-                            }
-                            wrapperStyle={{
-                              fontSize: 12,
-                              lineHeight: "22px",
-                              paddingLeft: 10,
-                            }}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    )}
-                  </div>
-                </div>
+                <React.Suspense fallback={<p className="route-loading" role="status">Chargement des graphiques…</p>}>
+                  <AnalyticsCharts analytics={analytics} colors={CHART_COLORS} />
+                </React.Suspense>
 
                 {/* Agent Ranking */}
                 <div

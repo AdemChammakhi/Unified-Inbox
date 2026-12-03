@@ -1,6 +1,7 @@
 const express = require("express");
 const axios = require("axios");
 const router = express.Router();
+const { metaThreadHistory } = require("../services/metaThreadHistory");
 const { protect } = require("../middleware/auth");
 const { noteDispatchReply } = require("../utils/dispatching");
 const { sanitizeId, isValidGraphId } = require("../utils/sanitize");
@@ -396,18 +397,16 @@ router.get("/messages-paged", protect, async (req, res) => {
     if (!conversationId) {
       return res.status(400).json({ message: "conversationId is required" });
     }
-    const pageLimit = Math.min(Number(limit) || 30, 100);
+    const pageLimit = Math.max(1, Math.min(Math.floor(Number(limit)) || 30, 100));
     const safeConvId = sanitizeId(conversationId);
     const safePartId = sanitizeId(participantId);
     if (!safeConvId) {
       return res.status(400).json({ message: "Invalid conversationId" });
     }
     const keys = [safeConvId, safePartId].filter(Boolean);
-    const stored = await conversations.findByKeys("facebook", keys);
+    const find = () => conversations.findByKeys("facebook", keys);
+    const stored = await find();
 
-    // --- Sync missing messages from Graph API on first page load ---
-    // Only BLOCK when the thread has nothing local; otherwise respond now
-    // and top up in the background. 8 s hard timeout.
     const syncThreadFromGraph = async () => {
       const accessToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
       const pageId = process.env.FACEBOOK_PAGE_ID;
@@ -451,50 +450,17 @@ router.get("/messages-paged", protect, async (req, res) => {
       });
     };
 
-    let refreshSuggested = false;
-    if (!before) {
-      const hasLocal = await messages.anyIn(stored.map((c) => c.id));
-      if (!hasLocal) {
-        try {
-          await syncThreadFromGraph();
-        } catch (syncErr) {
-          console.error(
-            "Optional FB conversation sync failed:",
-            syncErr.message,
-          );
-        }
-      } else {
-        // Local history exists: give a fast sync one beat to land in THIS
-        // response; if Meta is slow, respond now and tell the client to
-        // refetch once — otherwise messages that only exist on Meta's side
-        // stay invisible until the conversation is reopened.
-        const sync = syncThreadFromGraph()
-          .then(() => "done")
-          .catch((e) => {
-            console.error("FB background thread sync failed:", e.message);
-            return "failed";
-          });
-        const winner = await Promise.race([
-          sync,
-          new Promise((r) => setTimeout(r, 1000, "pending")),
-        ]);
-        if (winner === "pending") refreshSuggested = true;
-      }
-    }
-
-    // Read again: the sync may have created the conversation or recorded
-    // its thread id
-    const found = await conversations.findByKeys("facebook", keys);
-    const page = await messages.page(
-      found.map((c) => c.id),
-      { before, limit: pageLimit },
-    );
-
-    return res.json({
-      messages: page.messages,
-      hasMore: page.hasMore,
-      refreshSuggested,
+    const configured = process.env.FACEBOOK_PAGE_ACCESS_TOKEN && process.env.FACEBOOK_PAGE_ID;
+    const page = await metaThreadHistory({
+      key: "facebook:" + (stored[0]?.customerId || safePartId || safeConvId),
+      stored,
+      before,
+      afterSync: req.query.afterSync === "1",
+      read: (rows) => messages.page(rows.map((row) => row.id), { before, limit: pageLimit }),
+      find,
+      sync: configured ? syncThreadFromGraph : null,
     });
+    return res.json(page);
   } catch (err) {
     console.error("FB messages-paged error:", err.message);
     return res.status(500).json({ message: err.message });

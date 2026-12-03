@@ -1,103 +1,58 @@
 import React, { useState } from "react";
-import { useNavigate, Link, Navigate } from "react-router-dom"; // Link kept for footer links
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { ArrowRight, Eye, EyeOff, Moon, Sun } from "lucide-react";
+import Brand from "../components/Brand";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 
-const Login = () => {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+export default function Login() {
   const { login, user, loading: authLoading } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
-
-  // If user is already logged in, redirect to their dashboard
-  if (authLoading)
-    return <div style={{ padding: 40, textAlign: "center" }}>Loading...</div>;
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (authLoading) return <main className="signin-page" aria-busy="true">Chargement…</main>;
   if (user) return <Navigate to={`/${user.role}`} replace />;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setLoading(true);
     try {
-      const data = await login(email, password);
-      navigate(`/${data.role}`);
+      const account = await login(email.trim(), password);
+      navigate(`/${account.role}`, { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || "Login failed");
+      setError(err.response?.status === 401 ? "L’adresse e-mail ou le mot de passe est incorrect." :
+        err.response?.data?.message || "Connexion impossible. Réessayez dans un instant.");
+    } finally {
+      setBusy(false);
     }
-    setLoading(false);
-  };
-
+  }
+  const themeLabel = theme === "dark" ? "Activer le mode clair" : "Activer le mode sombre";
   return (
-    <div className="auth-page auth-shell">
-      <button
-        className="theme-toggle auth-theme-toggle"
-        onClick={toggleTheme}
-        title={
-          theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-        }
-      >
-        {theme === "dark" ? "☀️" : "🌙"}
-      </button>
-
-      <div className="auth-portal">
-        <div className="auth-visual">
-          <img
-            src="/logo.png"
-            alt="Unified Inbox"
-            className="auth-visual-image"
-            width="255"
-            height="255"
-          />
-          <h2>Unified Inbox</h2>
-          <p>Your entire social inbox, organized with clarity and speed.</p>
-        </div>
-
-        <div className="auth-card auth-form-panel">
-          <div className="brand">
-            <span>Unified Inbox</span>
+    <main className="signin-page">
+      <header className="signin-top"><Brand /><button type="button" className="ui-icon-button" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>{theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}</button></header>
+      <section className="signin-panel" aria-labelledby="signin-title">
+        <span className="signin-rule" aria-hidden="true" />
+        <h1 id="signin-title">Espace agence</h1>
+        <p>Connectez-vous avec votre compte Medtours.</p>
+        <form onSubmit={submit}>
+          <label className="ui-field" htmlFor="signin-email">Adresse e-mail</label>
+          <input id="signin-email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required />
+          <label className="ui-field" htmlFor="signin-password">Mot de passe</label>
+          <div className="signin-password">
+            <input id="signin-password" type={visible ? "text" : "password"} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+            <button type="button" className="ui-icon-button" aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button>
           </div>
-          <h1>Welcome Back</h1>
-          <p className="subtitle">Sign in to your communication hub</p>
-
-          {error && <div className="error-msg">{error}</div>}
-
-          <form onSubmit={handleSubmit}>
-            <div className="form-group">
-              <label>Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
-                required
-              />
-            </div>
-            <div className="form-group">
-              <label>Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-                required
-              />
-            </div>
-            <button type="submit" className="btn-primary" disabled={loading}>
-              {loading ? "Signing in..." : "Sign In"}
-            </button>
-          </form>
-
-          <div className="auth-footer-links">
-            <Link to="/terms">Terms of Service</Link>
-            <Link to="/privacy">Privacy Policy</Link>
-          </div>
-        </div>
-      </div>
-    </div>
+          {error && <p className="ui-error" role="alert">{error}</p>}
+          <button className="ui-button ui-primary signin-submit" type="submit" disabled={busy}>{busy ? "Connexion en cours…" : "Se connecter"}<ArrowRight size={17} /></button>
+        </form>
+      </section>
+      <footer className="signin-footer"><Link to="/terms">Conditions d’utilisation</Link><Link to="/privacy">Confidentialité</Link></footer>
+    </main>
   );
-};
-
-export default Login;
+}

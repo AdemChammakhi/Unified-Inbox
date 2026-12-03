@@ -5,20 +5,10 @@ import DashboardLayout from "../components/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
 import PlatformIcon from "../components/PlatformIcon";
 import AdAttribution from "../components/AdAttribution";
+import { appointmentsUrl } from "../utils/appointments";
 import AppointmentsPanel from "../components/AppointmentsPanel";
 import ProspectExport from "../components/ProspectExport";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-} from "recharts";
+const AnalyticsCharts = React.lazy(() => import("../components/AnalyticsCharts"));
 
 const CHART_COLORS = ["#E8833A", "#5FBF8A", "#5B9BD9", "#E2685F", "#E3A63C"];
 
@@ -49,7 +39,7 @@ const AdminDashboard = () => {
             axios.get(`/api/analytics/ad-attribution?range=${range}`, {
               headers: { Authorization: `Bearer ${token}` },
             }),
-            axios.get(`/api/analytics/appointments?range=${range}`, {
+            axios.get(appointmentsUrl({ range, limit: 4 }), {
               headers: { Authorization: `Bearer ${token}` },
             }),
           ]);
@@ -212,22 +202,12 @@ const AdminDashboard = () => {
     }
   };
 
-  const platformPieData = analytics
-    ? (analytics.byPlatform || []).map((p) => ({
-        name: p._id,
-        value: p.count,
-      }))
-    : [];
-
   return (
     <DashboardLayout>
       <div style={styles.container}>
-        <div style={styles.header}>
-          <h1 style={styles.title}>🛡️ Admin Dashboard</h1>
-          <p style={styles.subtitle}>
-            Monitor active agent assignments across all channels.
-          </p>
-        </div>
+        <header className="page-heading"><div>
+          <h1>Tableau de bord</h1><p>Activité commerciale et affectations de l’équipe.</p>
+        </div></header>
 
         {/* ── Analytics Section ── */}
         <div style={{ marginBottom: 28 }}>
@@ -240,7 +220,7 @@ const AdminDashboard = () => {
             }}
           >
             <h2 style={{ ...styles.sectionTitle, margin: 0 }}>
-              Analytics Overview
+              Vue d’ensemble
             </h2>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <ProspectExport range={analyticsRange} />
@@ -320,118 +300,9 @@ const AdminDashboard = () => {
                 </div>
               </div>
 
-              <div className="charts-grid">
-                {/* Daily message volume */}
-                <div className="chart-card">
-                  <div className="chart-card-title">Daily Volume</div>
-                  <ResponsiveContainer width="100%" height={200}>
-                    <BarChart
-                      data={analytics?.dailyData || []}
-                      margin={{ top: 0, right: 0, left: -20, bottom: 0 }}
-                    >
-                      <XAxis
-                        dataKey="date"
-                        tick={{ fontSize: 11, fill: "var(--text-faint)" }}
-                      />
-                      <YAxis
-                        tick={{ fontSize: 11, fill: "var(--text-faint)" }}
-                        allowDecimals={false}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          background: "var(--bg-card)",
-                          border: "1px solid var(--border-primary)",
-                          borderRadius: 8,
-                          fontSize: 12,
-                        }}
-                        cursor={{ fill: "var(--bg-hover)" }}
-                      />
-                      <Bar
-                        dataKey="total"
-                        fill="#E8833A"
-                        radius={[4, 4, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-
-                {/* Platform breakdown */}
-                <div className="chart-card">
-                  <div className="chart-card-title">By Platform</div>
-                  {platformPieData.length === 0 ? (
-                    <div
-                      style={{
-                        textAlign: "center",
-                        padding: "40px 0",
-                        color: "var(--text-faint)",
-                        fontSize: 13,
-                      }}
-                    >
-                      No data
-                    </div>
-                  ) : (
-                    <ResponsiveContainer width="100%" height={240}>
-                      <PieChart>
-                        <Pie
-                          data={platformPieData}
-                          cx="35%"
-                          cy="50%"
-                          innerRadius={45}
-                          outerRadius={75}
-                          paddingAngle={3}
-                          dataKey="value"
-                          label={({ name, percent, cx: pcx, cy: pcy, midAngle, outerRadius: or }) => {
-                            const RADIAN = Math.PI / 180;
-                            const radius = or + 18;
-                            const x = pcx + radius * Math.cos(-midAngle * RADIAN);
-                            const y = pcy + radius * Math.sin(-midAngle * RADIAN);
-                            return (
-                              <text
-                                x={x}
-                                y={y}
-                                fill="var(--text-faint)"
-                                textAnchor={x > pcx ? "start" : "end"}
-                                dominantBaseline="central"
-                                fontSize={11}
-                                fontWeight={600}
-                              >
-                                {`${(percent * 100).toFixed(0)}%`}
-                              </text>
-                            );
-                          }}
-                          labelLine={false}
-                        >
-                          {platformPieData.map((_, idx) => (
-                            <Cell
-                              key={idx}
-                              fill={CHART_COLORS[idx % CHART_COLORS.length]}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip
-                          contentStyle={{
-                            background: "var(--bg-card)",
-                            border: "1px solid var(--border-primary)",
-                            borderRadius: 8,
-                            fontSize: 12,
-                          }}
-                        />
-                        <Legend
-                          layout="vertical"
-                          align="right"
-                          verticalAlign="middle"
-                          iconType="circle"
-                          iconSize={8}
-                          formatter={(value) =>
-                            value.charAt(0).toUpperCase() + value.slice(1)
-                          }
-                          wrapperStyle={{ fontSize: 12, lineHeight: "22px", paddingLeft: 10 }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                </div>
-              </div>
+              <React.Suspense fallback={<p className="route-loading" role="status">Chargement des graphiques…</p>}>
+                <AnalyticsCharts analytics={analytics} colors={CHART_COLORS} />
+              </React.Suspense>
 
               {/* Agent Reply Ranking */}
               <div className="chart-card" style={{ marginTop: 16 }}>
@@ -687,7 +558,7 @@ const AdminDashboard = () => {
           )}
         </div>
         <div style={styles.section}>
-          <h2 style={styles.sectionTitle}>Active Agent Assignments</h2>
+          <h2 style={styles.sectionTitle}>Affectations en cours</h2>
 
           {loading ? (
             <div style={styles.empty}>Loading assignments…</div>

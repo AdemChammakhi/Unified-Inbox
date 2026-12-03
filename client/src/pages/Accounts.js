@@ -184,45 +184,50 @@ const Accounts = () => {
         </div>
 
         {isEditing ? (
-          <div style={styles.editGrid}>
-            <input
-              style={styles.input}
-              value={editing.firstName}
-              onChange={(e) => setEditing({ ...editing, firstName: e.target.value })}
-              placeholder="Prénom"
-            />
-            <input
-              style={styles.input}
-              value={editing.lastName}
-              onChange={(e) => setEditing({ ...editing, lastName: e.target.value })}
-              placeholder="Nom"
-            />
-            <input
-              style={styles.input}
-              value={editing.email}
-              onChange={(e) => setEditing({ ...editing, email: e.target.value })}
-              placeholder="Email"
-            />
-            <select
-              style={styles.input}
-              value={editing.role}
-              onChange={(e) => setEditing({ ...editing, role: e.target.value })}
-              disabled={u.isSelf}
-              title={u.isSelf ? "Vous ne pouvez pas changer votre propre rôle" : ""}
-            >
-              {ROLES.map((r) => (
-                <option key={r.key} value={r.key}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-            <input
-              style={styles.input}
-              type="password"
-              value={editing.newPassword || ""}
-              onChange={(e) => setEditing({ ...editing, newPassword: e.target.value })}
-              placeholder="Nouveau mot de passe (facultatif)"
-            />
+          <div className="account-fields">
+            <label className="record-field">Prénom
+              <input
+                value={editing.firstName}
+                onChange={(e) => setEditing({ ...editing, firstName: e.target.value })}
+                placeholder="Prénom"
+              />
+            </label>
+            <label className="record-field">Nom
+              <input
+                value={editing.lastName}
+                onChange={(e) => setEditing({ ...editing, lastName: e.target.value })}
+                placeholder="Nom"
+              />
+            </label>
+            <label className="record-field">Adresse e-mail
+              <input
+                value={editing.email}
+                onChange={(e) => setEditing({ ...editing, email: e.target.value })}
+                placeholder="Email"
+              />
+            </label>
+            <label className="record-field">Rôle
+              <select
+                value={editing.role}
+                onChange={(e) => setEditing({ ...editing, role: e.target.value })}
+                disabled={u.isSelf}
+                title={u.isSelf ? "Vous ne pouvez pas changer votre propre rôle" : ""}
+              >
+                {ROLES.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="record-field">Nouveau mot de passe
+              <input
+                type="password"
+                value={editing.newPassword || ""}
+                onChange={(e) => setEditing({ ...editing, newPassword: e.target.value })}
+                placeholder="Nouveau mot de passe (facultatif)"
+              />
+            </label>
             <div style={{ display: "flex", gap: 8 }}>
               <button className="support-btn-primary" style={styles.primaryBtn} onClick={saveEdit}>
                 Enregistrer
@@ -284,14 +289,14 @@ const Accounts = () => {
 
   return (
     <DashboardLayout>
-      <div style={styles.head}>
+      <header className="page-heading">
         <div>
-          <h1 style={styles.title}>Comptes</h1>
-          <p style={styles.sub}>
+          <h1>Comptes</h1>
+          <p>
             Créez, modifiez et désactivez les accès à l'inbox.
           </p>
         </div>
-        <div style={styles.headRight}>
+        <div className="heading-actions">
           <div className="range-tabs">
             <button
               className={`range-tab${scope === "mine" ? " active" : ""}`}
@@ -317,7 +322,7 @@ const Accounts = () => {
             <UserPlus size={15} /> Nouveau compte
           </button>
         </div>
-      </div>
+      </header>
 
       {notice && (
         <div style={notice.type === "ok" ? styles.ok : styles.err}>{notice.text}</div>
@@ -326,53 +331,57 @@ const Accounts = () => {
       {showForm && (
         <form onSubmit={submitCreate} style={styles.card}>
           <h3 style={styles.cardTitle}>Nouveau compte</h3>
-          <div style={styles.formGrid}>
-            <input
-              style={styles.input}
-              placeholder="Prénom"
-              required
-              value={form.firstName}
-              onChange={(e) => setForm({ ...form, firstName: e.target.value })}
-            />
-            <input
-              style={styles.input}
-              placeholder="Nom"
-              required
-              value={form.lastName}
-              onChange={(e) => setForm({ ...form, lastName: e.target.value })}
-            />
-            <input
-              style={styles.input}
-              type="email"
-              placeholder="email@medtours.com"
-              required
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-            />
-            <input
-              style={styles.input}
-              type="password"
-              placeholder="Mot de passe (6 caractères min.)"
-              minLength={6}
-              required
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-            />
-            <select
-              style={styles.input}
-              value={form.role}
-              onChange={(e) => setForm({ ...form, role: e.target.value })}
-            >
-              {ROLES.map((r) => (
-                <option key={r.key} value={r.key}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+          <div className="account-fields">
+            <label className="record-field">Prénom
+              <input
+                placeholder="Prénom"
+                required
+                value={form.firstName}
+                onChange={(e) => setForm({ ...form, firstName: e.target.value })}
+              />
+            </label>
+            <label className="record-field">Nom
+              <input
+                placeholder="Nom"
+                required
+                value={form.lastName}
+                onChange={(e) => setForm({ ...form, lastName: e.target.value })}
+              />
+            </label>
+            <label className="record-field">Adresse e-mail
+              <input
+                type="email"
+                placeholder="email@medtours.com"
+                required
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+              />
+            </label>
+            <label className="record-field">Mot de passe
+              <input
+                type="password"
+                placeholder="Mot de passe (6 caractères min.)"
+                minLength={6}
+                required
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+              />
+            </label>
+            <label className="record-field">Rôle
+              <select
+                value={form.role}
+                onChange={(e) => setForm({ ...form, role: e.target.value })}
+              >
+                {ROLES.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="submit"
-              className="support-btn-primary"
-              style={styles.primaryBtn}
+              className="ui-button ui-primary"
               disabled={creating}
             >
               {creating ? "Création…" : "Créer le compte"}
@@ -429,22 +438,7 @@ const Accounts = () => {
 };
 
 const styles = {
-  head: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: 12,
-    marginBottom: 20,
-    flexWrap: "wrap",
-  },
   headRight: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  title: {
-    margin: "0 0 4px",
-    fontFamily: "'Fraunces', Georgia, serif",
-    fontSize: 26,
-    fontWeight: 500,
-    color: "var(--text-primary)",
-  },
   sub: { margin: 0, fontSize: 13.5, color: "var(--text-faint)" },
   card: {
     background: "var(--bg-secondary)",
@@ -460,21 +454,6 @@ const styles = {
     fontSize: 16,
     fontWeight: 500,
     color: "var(--text-primary)",
-  },
-  formGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-    gap: 10,
-  },
-  input: {
-    padding: "9px 12px",
-    borderRadius: 8,
-    border: "1px solid var(--border-primary)",
-    background: "var(--bg-card)",
-    color: "var(--text-primary)",
-    fontSize: 13,
-    fontFamily: "inherit",
-    outline: "none",
   },
   row: {
     display: "flex",
@@ -546,12 +525,6 @@ const styles = {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-  },
-  editGrid: {
-    flex: 1,
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-    gap: 8,
   },
   primaryBtn: {
     display: "inline-flex",

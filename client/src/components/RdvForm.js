@@ -19,14 +19,13 @@ import { useAuth } from "../context/AuthContext";
  *   canEdit   boolean
  */
 
-const RDV_COLOR = "#A98BD6";
 const AGENT_MAX = 120;
 const DIRECTORY_TTL_MS = 5 * 60 * 1000;
 
 // One directory fetch shared by every form on the page
 let _directory = null; // { at, promise }
 const loadDirectory = (token) => {
-  if (_directory && Date.now() - _directory.at < DIRECTORY_TTL_MS) {
+  if (_directory?.token === token && Date.now() - _directory.at < DIRECTORY_TTL_MS) {
     return _directory.promise;
   }
   const promise = axios
@@ -36,10 +35,10 @@ const loadDirectory = (token) => {
       governorates: res.data?.governorates || [],
     }))
     .catch((err) => {
-      _directory = null;
+      if (_directory?.promise === promise) _directory = null;
       throw err;
     });
-  _directory = { at: Date.now(), promise };
+  _directory = { token, at: Date.now(), promise };
   return promise;
 };
 
@@ -73,7 +72,7 @@ const RdvForm = ({ dossier, onSave, onCancel, canEdit = true }) => {
   const d = dossier || {};
   const savedDate = toLocalInput(d.appointmentAt);
 
-  const [date, setDate] = useState(savedDate || nextHour());
+  const [date, setDate] = useState(() => savedDate || nextHour());
   const [place, setPlace] = useState(d.appointmentPlace || "");
   const [agencyId, setAgencyId] = useState(d.appointmentAgencyId || "");
   const [agent, setAgent] = useState(d.appointmentAgent || "");
@@ -173,37 +172,35 @@ const RdvForm = ({ dossier, onSave, onCancel, canEdit = true }) => {
     }
     run({
       appointmentAt: when.toISOString(),
-      appointmentPlace: place,
-      appointmentAgencyId: agencyId || null,
-      appointmentAgent: agent.trim(),
+      ...(place !== (d.appointmentPlace || "") && { appointmentPlace: place }),
+      ...(agencyId !== (d.appointmentAgencyId || "") && { appointmentAgencyId: agencyId || null }),
+      ...(agent.trim() !== (d.appointmentAgent || "") && { appointmentAgent: agent.trim() }),
     });
   };
 
   const disabled = !canEdit || saving;
 
   return (
-    <div style={styles.wrap} onClick={(e) => e.stopPropagation()}>
-      <div style={styles.fields}>
-        <label style={styles.field}>
-          <span style={styles.label}>
+    <div className="rdv-form" onClick={(e) => e.stopPropagation()}>
+      <div className="record-grid">
+        <label className="record-field">
+          <span className="field-label">
             <CalendarDays size={12} /> Date et heure
           </span>
           <input
             type="datetime-local"
             className="inbox-rdv-input"
-            style={{ ...styles.input, colorScheme: "dark light" }}
             value={date}
             disabled={disabled}
             onChange={(e) => setDate(e.target.value)}
           />
         </label>
 
-        <label style={styles.field}>
-          <span style={styles.label}>
+        <label className="record-field">
+          <span className="field-label">
             <MapPin size={12} /> Lieu
           </span>
           <select
-            style={styles.input}
             value={place}
             disabled={disabled}
             onChange={(e) => choosePlace(e.target.value)}
@@ -215,12 +212,11 @@ const RdvForm = ({ dossier, onSave, onCancel, canEdit = true }) => {
           </select>
         </label>
 
-        <label style={{ ...styles.field, flex: "2 1 220px" }}>
-          <span style={styles.label}>
+        <label className="record-field">
+          <span className="field-label">
             <Building2 size={12} /> Agence
           </span>
           <select
-            style={styles.input}
             value={agencyId}
             disabled={disabled}
             onChange={(e) => chooseAgency(e.target.value)}
@@ -246,13 +242,12 @@ const RdvForm = ({ dossier, onSave, onCancel, canEdit = true }) => {
           </select>
         </label>
 
-        <label style={{ ...styles.field, flex: "2 1 200px" }}>
-          <span style={styles.label}>
+        <label className="record-field">
+          <span className="field-label">
             <UserRound size={12} /> Agent responsable
           </span>
           <input
             type="text"
-            style={styles.input}
             value={agent}
             maxLength={AGENT_MAX}
             disabled={disabled}
@@ -269,11 +264,10 @@ const RdvForm = ({ dossier, onSave, onCancel, canEdit = true }) => {
       </div>
 
       {canEdit && (
-        <div style={styles.actions}>
+        <div className="record-actions">
           <button
             type="button"
-            className="inbox-send-action"
-            style={styles.save}
+            className="ui-button ui-primary"
             disabled={saving || !date || !dirty}
             onClick={confirm}
           >
@@ -282,8 +276,7 @@ const RdvForm = ({ dossier, onSave, onCancel, canEdit = true }) => {
           {d.appointmentAt && (
             <button
               type="button"
-              className="inbox-tab-btn"
-              style={styles.ghost}
+              className="ui-button"
               disabled={saving}
               onClick={() => run({ appointmentAt: null })}
             >
@@ -293,15 +286,14 @@ const RdvForm = ({ dossier, onSave, onCancel, canEdit = true }) => {
           {typeof onCancel === "function" && (
             <button
               type="button"
-              className="inbox-tab-btn"
-              style={styles.ghost}
+              className="ui-button"
               onClick={onCancel}
             >
               Annuler
             </button>
           )}
           {(error || directoryError) && (
-            <span style={styles.error} role="alert">
+            <span className="ui-error" role="alert">
               {error || directoryError}
             </span>
           )}
@@ -309,80 +301,6 @@ const RdvForm = ({ dossier, onSave, onCancel, canEdit = true }) => {
       )}
     </div>
   );
-};
-
-const styles = {
-  wrap: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 10,
-    flex: 1,
-    minWidth: 0,
-  },
-  fields: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: "10px 12px",
-    alignItems: "flex-end",
-  },
-  field: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 4,
-    flex: "1 1 170px",
-    minWidth: 150,
-  },
-  label: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 5,
-    fontSize: 10.5,
-    fontWeight: 700,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-    color: RDV_COLOR,
-    fontFamily: "'Space Grotesk', sans-serif",
-  },
-  input: {
-    padding: "7px 10px",
-    borderRadius: 8,
-    border: "1px solid var(--border-primary)",
-    backgroundColor: "var(--bg-card)",
-    color: "var(--text-primary)",
-    fontSize: 12.5,
-    outline: "none",
-    minWidth: 0,
-    fontFamily: "'Hanken Grotesk', sans-serif",
-  },
-  actions: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-  },
-  save: {
-    padding: "7px 16px",
-    borderRadius: 8,
-    border: "none",
-    backgroundColor: RDV_COLOR,
-    color: "#fff",
-    fontWeight: 700,
-    fontSize: 12.5,
-    cursor: "pointer",
-    fontFamily: "'Hanken Grotesk', sans-serif",
-  },
-  ghost: {
-    padding: "7px 14px",
-    borderRadius: 8,
-    border: "1px solid var(--border-primary)",
-    backgroundColor: "transparent",
-    color: "var(--text-faint)",
-    fontWeight: 600,
-    fontSize: 12.5,
-    cursor: "pointer",
-    fontFamily: "'Hanken Grotesk', sans-serif",
-  },
-  error: { fontSize: 12, color: "var(--danger)" },
 };
 
 export default RdvForm;

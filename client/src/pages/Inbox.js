@@ -4,18 +4,18 @@ import React, {
   useRef,
   useCallback,
   useMemo,
+  useDeferredValue,
 } from "react";
-import {
-  useQuery,
-  useQueryClient,
-  keepPreviousData,
-} from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import useConversationList, { conversationKey } from "../hooks/useConversationList";
+import useThreadHistory from "../hooks/useThreadHistory";
 import axios from "axios";
 import { io } from "socket.io-client";
 import { useNavigate } from "react-router-dom";
+import { ChannelSelector, ConversationTools, EmptyThread, ThreadFields, ThreadStatus, conversationTime } from "../components/ConversationTools";
 import DashboardLayout from "../components/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
-import { Search, RefreshCw, Send, Paperclip } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarDays, FolderOpen, Send, Paperclip } from "lucide-react";
 import PlatformIcon from "../components/PlatformIcon";
 import EmailBody from "../components/EmailBody";
 import MaturityChip, { AwaitingReplyBadge } from "../components/MaturityChip";
@@ -27,11 +27,9 @@ import RdvForm from "../components/RdvForm";
 import DossierPanel from "../components/DossierPanel";
 import TemplatesPanel from "../components/TemplatesPanel";
 import {
-  STAGES,
   STAGE_LABELS,
   STAGE_COLORS,
   DEFAULT_STAGE,
-  TYPOLOGIES,
   TYPOLOGY_LABELS,
 } from "../constants/pipeline";
 import { useLeadInsights, customerIdOf } from "../hooks/useLeadInsights";
@@ -154,7 +152,6 @@ const Inbox = () => {
   const [selectedConv, setSelectedConv] = useState(null);
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
-  const [loadingOlder, setLoadingOlder] = useState(false);
   const [pendingAttachment, setPendingAttachment] = useState(null);
   const [uploadingFile, setUploadingFile] = useState(false);
   const fileInputRef = useRef(null);
@@ -203,10 +200,9 @@ const Inbox = () => {
   });
   const [unreadConvIds, setUnreadConvIds] = useState(new Set());
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchDebounced, setSearchDebounced] = useState("");
+  const searchTerm = useDeferredValue(searchQuery);
   const socketRef = useRef(null);
   const messagesEndRef = useRef(null);
-  const skipAutoScrollRef = useRef(false);
   const audioCtxRef = useRef(null);
   const activeTabRef = useRef(activeTab);
   const selectedConvRef = useRef(selectedConv);
@@ -218,86 +214,7 @@ const Inbox = () => {
     data: conversations = [],
     isLoading: loading,
     error: convError,
-  } = useQuery({
-    queryKey: ["conversations", activeTab],
-    queryFn: async ({ queryKey }) => {
-      const [, tab] = queryKey;
-      const token = user?.token;
-      if (!token) return [];
-      const opts = {
-        headers: { Authorization: `Bearer ${token}` },
-        timeout: 60000,
-      };
-      let newConvs = [];
-      if (tab === "instagram") {
-        const res = await axios.get(
-          "/api/instagram/conversations?slim=1",
-          opts,
-        );
-        newConvs = res.data.conversations || [];
-      } else if (tab === "facebook") {
-        const res = await axios.get("/api/facebook/conversations?slim=1", opts);
-        newConvs = res.data.conversations || [];
-      } else if (tab === "whatsapp") {
-        const res = await axios.get("/api/whatsapp/conversations?slim=1", opts);
-        newConvs = res.data.conversations || [];
-      } else if (tab === "email") {
-        const res = await axios.get("/api/email/conversations", opts);
-        newConvs = res.data.conversations || [];
-      }
-      // Preserve socket-injected temp conversations not yet in API response
-      const cached = queryClient.getQueryData(["conversations", tab]) || [];
-      const socketOnly = cached.filter(
-        (c) =>
-          c._fromSocket &&
-          !newConvs.some(
-            (n) =>
-              n.id === c.id ||
-              n.participants?.some((p) =>
-                c.participants?.some((cp) => cp.id === p.id),
-              ),
-          ),
-      );
-
-      // Merge to prevent local socket updates from being overwritten by delayed API responses
-      const mergedConvs = newConvs.map((newConv) => {
-        const cachedConv = cached.find((c) => c.id === newConv.id);
-        if (!cachedConv) return newConv;
-
-        // Preserve locally tracked messages
-        const mergedMessages =
-          cachedConv.messages?.length > 0
-            ? cachedConv.messages
-            : newConv.messages;
-
-        // Preserve optimistic lastMessage if the cached one is newer
-        const serverTime = new Date(newConv.lastMessage?.time || 0).getTime();
-        const cachedTime = new Date(
-          cachedConv.lastMessage?.time || 0,
-        ).getTime();
-        const mergedLastMessage =
-          cachedTime > serverTime
-            ? cachedConv.lastMessage
-            : newConv.lastMessage;
-
-        return {
-          ...newConv,
-          messages: mergedMessages,
-          lastMessage: mergedLastMessage,
-          _messagesLoaded:
-            cachedConv._messagesLoaded || newConv._messagesLoaded,
-        };
-      });
-
-      return [...socketOnly, ...mergedConvs];
-    },
-    enabled: !!user?.token,
-    placeholderData: keepPreviousData,
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
-    retry: (failureCount, error) =>
-      error?.response?.status === 401 ? false : failureCount < 1,
-  });
+  } = useConversationList(activeTab, user);
 
   const fetchError =
     convError?.response?.data?.message || convError?.message || null;
@@ -309,12 +226,6 @@ const Inbox = () => {
       navigate("/login");
     }
   }, [convError, logout, navigate]);
-
-  // Debounce search input
-  useEffect(() => {
-    const t = setTimeout(() => setSearchDebounced(searchQuery), 200);
-    return () => clearTimeout(t);
-  }, [searchQuery]);
 
   // Remember the chosen ordering
   useEffect(() => {
@@ -466,7 +377,7 @@ const Inbox = () => {
             _fromSocket: true,
           };
           queryClient.setQueryData(
-            ["conversations", currentTab],
+            conversationKey(currentTab, user?._id),
             (prev = []) => [tempConv, ...(prev || [])],
           );
           console.log(
@@ -480,14 +391,14 @@ const Inbox = () => {
           setTimeout(
             () =>
               queryClient.invalidateQueries({
-                queryKey: ["conversations", currentTab],
+                queryKey: conversationKey(currentTab, user?._id),
               }),
             5000,
           );
           setTimeout(
             () =>
               queryClient.invalidateQueries({
-                queryKey: ["conversations", currentTab],
+                queryKey: conversationKey(currentTab, user?._id),
               }),
             15000,
           );
@@ -538,7 +449,7 @@ const Inbox = () => {
 
         // If the message belongs to a known conversation, update it inline
         if (isKnown) {
-          queryClient.setQueryData(["conversations", currentTab], (prev = []) =>
+          queryClient.setQueryData(conversationKey(currentTab, user?._id), (prev = []) =>
             (prev || []).map((c) => {
               const matches =
                 c.id === data.conversationId ||
@@ -657,7 +568,7 @@ const Inbox = () => {
         }
 
         // 2. Update conversations list in query cache so sidebar updates and re-sorts
-        queryClient.setQueryData(["conversations", currentTab], (prev = []) =>
+        queryClient.setQueryData(conversationKey(currentTab, user?._id), (prev = []) =>
           (prev || []).map((c) => {
             const matches =
               c.id === data.conversationId ||
@@ -701,20 +612,10 @@ const Inbox = () => {
     };
   }, [user?.token, user?._id]);
 
-  // Scroll to bottom when messages change — unless we just prepended older
-  // messages, in which case jumping to the bottom would lose the user's place.
-  useEffect(() => {
-    if (skipAutoScrollRef.current) {
-      skipAutoScrollRef.current = false;
-      return;
-    }
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [selectedConv?.messages?.length]);
-
   // Wrapper so existing call-sites (e.g. refresh button) work unchanged
   const fetchConversations = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ["conversations", activeTab] });
-  }, [activeTab, queryClient]);
+    queryClient.invalidateQueries({ queryKey: conversationKey(activeTab, user?._id) });
+  }, [activeTab, queryClient, user?._id]);
 
   // Fetch classifications for the current platform tab
   const fetchClassifications = useCallback(async () => {
@@ -725,6 +626,7 @@ const Inbox = () => {
         params: { platform: activeTab },
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (activeTabRef.current !== activeTab) return;
       setClassifications(res.data.classifications || {});
       setAppointments(res.data.appointments || {});
       setDossiers(res.data.dossiers || {});
@@ -747,6 +649,7 @@ const Inbox = () => {
         params: { platform: activeTab },
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (activeTabRef.current !== activeTab) return;
       setLocks(res.data.locks || {});
     } catch (error) {
       if (error.response?.status === 401) {
@@ -831,8 +734,8 @@ const Inbox = () => {
       );
     }
     // Search filter
-    if (searchDebounced.trim()) {
-      const q = searchDebounced.toLowerCase();
+    if (searchTerm.trim()) {
+      const q = searchTerm.toLowerCase();
       filtered = filtered.filter((conv) => {
         const name =
           conv.participants
@@ -899,7 +802,7 @@ const Inbox = () => {
     classFilter,
     dossiers,
     typologyFilter,
-    searchDebounced,
+    searchTerm,
     sortMode,
     getInsight,
     getMyDispatch,
@@ -935,154 +838,9 @@ const Inbox = () => {
     setUnreadCounts((prev) => ({ ...prev, [activeTab]: 0 }));
   }, [activeTab, fetchClassifications, fetchLocks]);
 
-  // When selecting a conversation, lazy-load messages if slim mode returned none
-  const handleSelectConv = useCallback(
-    async (conv) => {
-      setSelectedConv(conv);
-      // Clear unread indicator when the conversation is opened
-      setUnreadConvIds((prev) => {
-        if (!prev.has(conv.id)) return prev;
-        const next = new Set(prev);
-        next.delete(conv.id);
-        return next;
-      });
-
-      // Slim mode returns empty messages[] — fetch on demand from /messages-paged
-      if (!conv._messagesLoaded) {
-        const platform = activeTabRef.current;
-        let endpoint;
-        if (platform === "facebook") {
-          endpoint = "/api/facebook/messages-paged";
-        } else if (platform === "instagram") {
-          endpoint = "/api/instagram/messages-paged";
-        } else if (platform === "whatsapp") {
-          endpoint = "/api/whatsapp/messages-paged";
-        } else {
-          // email or other platforms without paged endpoint — skip lazy-load
-          return;
-        }
-        try {
-          // Pass the first participant's ID alongside conv.id so the backend can find
-          // messages saved by webhooks (which use senderId as conversationId) as well
-          // as messages saved by the full API sync (which use the Graph API conv.id).
-          const participantId = conv.participants?.[0]?.id;
-
-          const loadAndMerge = async () => {
-            const res = await axios.get(endpoint, {
-              params: { conversationId: conv.id, participantId, limit: 30 },
-              headers: { Authorization: `Bearer ${user?.token}` },
-            });
-
-            // If a socket message was added while we were fetching (or before), ensure it stays at the bottom
-            const loadedMessages = res.data.messages || [];
-
-            // Resolve existing messages from cache or state to compute merged list synchronously
-            const cachedConvs =
-              queryClient.getQueryData(["conversations", platform]) || [];
-            const currentCached = cachedConvs.find((c) => c.id === conv.id);
-            const existingMessages =
-              currentCached?.messages ||
-              selectedConvRef.current?.messages ||
-              [];
-
-            const merged = [...loadedMessages];
-            existingMessages.forEach((em) => {
-              if (!merged.some((m) => m.id === em.id)) {
-                merged.push(em);
-              }
-            });
-
-            // Sort by time to ensure correct order
-            merged.sort((a, b) => new Date(a.time) - new Date(b.time));
-
-            setSelectedConv((prev) => {
-              if (!prev || prev.id !== conv.id) return prev;
-              return {
-                ...prev,
-                messages: merged,
-                _hasMoreMessages: res.data.hasMore,
-                _messagesLoaded: true,
-              };
-            });
-
-            queryClient.setQueryData(
-              ["conversations", platform],
-              (prevConvs = []) =>
-                prevConvs.map((c) =>
-                  c.id === conv.id
-                    ? { ...c, _messagesLoaded: true, messages: merged }
-                    : c,
-                ),
-            );
-            return res.data;
-          };
-
-          const first = await loadAndMerge();
-
-          // The server answered from local history while still pulling this
-          // thread's messages from Meta — pick the new rows up once, a beat
-          // later, so nothing stays invisible until the next open.
-          if (first.refreshSuggested) {
-            setTimeout(() => {
-              if (selectedConvRef.current?.id === conv.id) {
-                loadAndMerge().catch(() => {});
-              }
-            }, 4000);
-          }
-        } catch (err) {
-          console.error("Failed to fetch messages:", err.message);
-        }
-      }
-    },
-    [user?.token],
-  );
-
-  // Load a page of older messages via the `before` cursor on /messages-paged.
-  // The backend has always supported this cursor — the UI just never exposed it.
-  const loadOlderMessages = useCallback(async () => {
-    const conv = selectedConvRef.current;
-    const platform = activeTabRef.current;
-    if (!conv || loadingOlder) return;
-    let endpoint;
-    if (platform === "facebook") endpoint = "/api/facebook/messages-paged";
-    else if (platform === "instagram")
-      endpoint = "/api/instagram/messages-paged";
-    else if (platform === "whatsapp") endpoint = "/api/whatsapp/messages-paged";
-    else return; // email has no paged endpoint
-
-    const oldest = (conv.messages || [])[0];
-    if (!oldest?.time) return;
-
-    setLoadingOlder(true);
-    try {
-      const participantId = conv.participants?.[0]?.id;
-      const res = await axios.get(endpoint, {
-        params: {
-          conversationId: conv.id,
-          participantId,
-          limit: 30,
-          before: oldest.time,
-        },
-        headers: { Authorization: `Bearer ${user?.token}` },
-      });
-      const older = res.data.messages || [];
-      skipAutoScrollRef.current = true; // prepending — keep scroll position
-      setSelectedConv((prev) => {
-        if (!prev || prev.id !== conv.id) return prev;
-        const existingIds = new Set((prev.messages || []).map((m) => m.id));
-        const newOnes = older.filter((m) => !existingIds.has(m.id));
-        return {
-          ...prev,
-          messages: [...newOnes, ...(prev.messages || [])],
-          _hasMoreMessages: res.data.hasMore,
-        };
-      });
-    } catch (err) {
-      console.error("Failed to load older messages:", err.message);
-    } finally {
-      setLoadingOlder(false);
-    }
-  }, [user?.token, loadingOlder]);
+  const { handleSelectConv, loadOlderMessages, loadingOlder, historyFailed } = useThreadHistory({
+    user, platform: activeTab, selectedConv, activeTabRef, selectedConvRef, setSelectedConv, setUnreadConvIds, messagesEndRef,
+  });
 
   // Inject custom CSS for animations, scrollbar, hover effects
   useEffect(() => {
@@ -1092,21 +850,9 @@ const Inbox = () => {
     const style = document.createElement("style");
     style.id = styleId;
     style.textContent = `
-      @keyframes inboxFadeUp {
-        from { opacity: 0; transform: translateY(14px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-      .inbox-msg-bubble { animation: inboxFadeUp 0.25s ease-out both; }
-      @media (prefers-reduced-motion: reduce) {
-        .inbox-msg-bubble { animation: none; }
-      }
       @keyframes inboxPulse {
         0%, 100% { opacity: 1; }
         50% { opacity: 0.4; }
-      }
-      @keyframes inboxSlideIn {
-        from { opacity: 0; transform: translateX(-10px); }
-        to { opacity: 1; transform: translateX(0); }
       }
       @keyframes inboxGlowPulse {
         0%, 100% { box-shadow: 0 0 6px var(--accent-glow); }
@@ -1238,7 +984,7 @@ const Inbox = () => {
       });
 
       // Update conversation list preview
-      queryClient.setQueryData(["conversations", activeTab], (prev = []) =>
+      queryClient.setQueryData(conversationKey(activeTab, user?._id), (prev = []) =>
         (prev || []).map((c) => {
           if (c.id === selectedConv.id) {
             return {
@@ -1332,7 +1078,7 @@ const Inbox = () => {
       // with the Graph API (gives it time to index the sent message).
       setTimeout(() => {
         queryClient.invalidateQueries({
-          queryKey: ["conversations", activeTab],
+          queryKey: conversationKey(activeTab, user?._id),
         });
       }, 8000);
     } catch (error) {
@@ -1376,162 +1122,20 @@ const Inbox = () => {
 
   return (
     <DashboardLayout noPadding>
-      <div style={styles.container}>
-        {/* Accent shimmer line */}
-        <div style={styles.accentLine} />
-
-        {/* Header Row */}
-        <div style={styles.header}>
-          <div style={styles.headerLeft}>
-            <h2 style={styles.title}>Unified Inbox</h2>
-            <div style={styles.statusBadge}>
-              <span
-                style={{
-                  ...styles.statusDot,
-                  backgroundColor:
-                    connectionStatus === "connected" ? "#5FBF8A" : "#E2685F",
-                  boxShadow:
-                    connectionStatus === "connected"
-                      ? "0 0 8px rgba(95,191,138,0.6)"
-                      : "0 0 8px rgba(226,104,95,0.6)",
-                }}
-              />
-              {connectionStatus === "connected" ? "LIVE" : "OFFLINE"}
-            </div>
-          </div>
-
-          {/* Platform Tabs */}
-          <div style={styles.tabGroup}>
-            {[
-              { key: "instagram", label: "Instagram" },
-              { key: "facebook", label: "Facebook" },
-              { key: "whatsapp", label: "WhatsApp" },
-              { key: "email", label: "Email" },
-            ].map((p) => (
-              <button
-                key={p.key}
-                className="inbox-tab-btn"
-                style={{
-                  ...styles.tab,
-                  ...(activeTab === p.key ? styles.activeTab : {}),
-                }}
-                onClick={() => {
-                  setActiveTab(p.key);
-                  setSelectedConv(null);
-                }}
-              >
-                <PlatformIcon platform={p.key} size={16} />
-                <span>{p.label}</span>
-                {unreadCounts[p.key] > 0 && (
-                  <span style={styles.unreadBadge}>{unreadCounts[p.key]}</span>
-                )}
-                {dispatchCounts[p.key] > 0 && (
-                  <span
-                    style={styles.dispatchTabBadge}
-                    title={`${dispatchCounts[p.key]} discussion${dispatchCounts[p.key] > 1 ? "s" : ""} à traiter`}
-                  >
-                    📌 {dispatchCounts[p.key]}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Main Layout */}
-        <div style={styles.inboxLayout}>
-          {/* Conversation Sidebar */}
-          <div style={styles.convList}>
-            <div style={styles.convListHeader}>
-              <span style={styles.convListTitle}>Conversations</span>
-              <button
-                className="inbox-refresh-icon"
-                onClick={fetchConversations}
-                style={styles.refreshBtn}
-                title="Refresh"
-              >
-                <RefreshCw size={15} />
-              </button>
-            </div>
-
-            {/* Search bar */}
-            <div style={{ padding: "10px 14px 4px" }}>
-              <div className="conv-search-wrap">
-                <Search size={14} className="conv-search-icon" />
-                <input
-                  className="conv-search-input"
-                  type="text"
-                  placeholder="Search conversations…"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-              </div>
-            </div>
-
-            {/* Ordering */}
-            <div style={styles.sortRow}>
-              <label htmlFor="inbox-sort-mode" style={styles.sortLabel}>
-                Trier :
-              </label>
-              <select
-                id="inbox-sort-mode"
-                className="inbox-sort-select"
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value)}
-                style={styles.sortSelect}
-              >
-                {SORT_MODES.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Pipeline stage filter — twelve stages, so a select rather
-                than a row of pills */}
-            <div style={styles.classFilterBar}>
-              <span style={styles.sortLabel}>Étape :</span>
-              <select
-                className="inbox-class-dropdown"
-                value={classFilter}
-                onChange={(e) => setClassFilter(e.target.value)}
-                style={{
-                  ...styles.classSelect,
-                  flex: 1,
-                  color:
-                    classFilter === "all"
-                      ? "var(--text-primary)"
-                      : CLASSIFICATION_COLORS[classFilter],
-                }}
-              >
-                <option value="all">Toutes les étapes</option>
-                {STAGES.map((s) => (
-                  <option key={s.key} value={s.key}>{s.label}</option>
-                ))}
-              </select>
-              <span style={styles.sortLabel}>Typologie :</span>
-              <select
-                className="inbox-class-dropdown"
-                value={typologyFilter}
-                onChange={(e) => setTypologyFilter(e.target.value)}
-                style={{
-                  ...styles.classSelect,
-                  flex: 1,
-                  color:
-                    typologyFilter === "all"
-                      ? "var(--text-primary)"
-                      : "var(--accent)",
-                }}
-              >
-                <option value="all">Toutes les typologies</option>
-                <option value="none">Non renseignée</option>
-                {TYPOLOGIES.map((t) => (
-                  <option key={t.key} value={t.key}>{t.label}</option>
-                ))}
-              </select>
-            </div>
-
+      <div className="inbox-workspace">
+        <header className="inbox-heading">
+          <h1>Boîte de réception</h1>
+          <span className="connection-state" data-online={connectionStatus === "connected"}>
+            {connectionStatus === "connected" ? "En direct" : connectionStatus === "connecting" ? "Connexion…" : "Hors ligne"}
+          </span>
+        </header>
+        <ChannelSelector active={activeTab} unread={unreadCounts} dispatches={dispatchCounts}
+          onChange={key => { if (key !== activeTab) { activeTabRef.current = key; selectedConvRef.current = null; setActiveTab(key); setSelectedConv(null); } }} />
+        <div className={"conversation-workbench" + (selectedConv ? " has-thread" : "")}>
+          <div className="conversation-pane">
+            <ConversationTools count={sortedConversations.length} loading={loading} refresh={fetchConversations}
+                search={searchQuery} setSearch={setSearchQuery} sort={sortMode} setSort={setSortMode}
+                stage={classFilter} setStage={setClassFilter} typology={typologyFilter} setTypology={setTypologyFilter} />
             {/* Conversation Items */}
             <div className="inbox-conv-scroll" style={styles.convScrollArea}>
               {loading ? (
@@ -1586,11 +1190,11 @@ const Inbox = () => {
                       Error: {fetchError}
                     </span>
                   ) : (
-                    "No conversations found"
+                    "Aucune discussion trouvée."
                   )}
                 </div>
               ) : (
-                sortedConversations.map((conv, index) => {
+                sortedConversations.map((conv) => {
                   const cls = lookupBy(classifications, conv) || DEFAULT_STAGE;
                   const isSelected = selectedConv?.id === conv.id;
                   const isUnread = unreadConvIds.has(conv.id);
@@ -1615,7 +1219,14 @@ const Inbox = () => {
                         animation:
                           isUnread && !isSelected
                             ? "inboxNewMsgPulse 2.5s ease-in-out 3"
-                            : `inboxSlideIn 0.35s ease-out ${Math.min(index * 0.04, 0.4)}s both`,
+                            : undefined,
+                      }}
+                      role="button" tabIndex={0} aria-pressed={isSelected}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
+                          handleSelectConv(conv);
+                        }
                       }}
                       onClick={() => handleSelectConv(conv)}
                     >
@@ -1760,7 +1371,7 @@ const Inbox = () => {
                             )}
                             {lookupBy(appointments, conv) && (
                               <span style={styles.rdvRowDate}>
-                                📅 {formatAppointment(lookupBy(appointments, conv))}
+                                <CalendarDays size={13} /> {formatAppointment(lookupBy(appointments, conv))}
                               </span>
                             )}
                           </div>
@@ -1776,27 +1387,11 @@ const Inbox = () => {
                               isUnread && !isSelected ? 600 : undefined,
                           }}
                         >
-                          {conv.lastMessage?.text || "No messages"}
+                          {conv.lastMessage?.text || "Aucun message"}
                         </p>
                         <div style={styles.convMetaRow}>
                           <small style={styles.time}>
-                            {conv.lastMessage?.time
-                              ? (() => {
-                                  const diff =
-                                    Date.now() -
-                                    new Date(conv.lastMessage.time).getTime();
-                                  if (diff < 60000) return "just now";
-                                  if (diff < 3600000)
-                                    return `${Math.floor(diff / 60000)}m ago`;
-                                  if (diff < 86400000)
-                                    return `${Math.floor(diff / 3600000)}h ago`;
-                                  if (diff < 604800000)
-                                    return `${Math.floor(diff / 86400000)}d ago`;
-                                  return new Date(
-                                    conv.lastMessage.time,
-                                  ).toLocaleDateString();
-                                })()
-                              : ""}
+                            {conversationTime(conv.lastMessage?.time)}
                           </small>
                           {insight && (
                             <span style={styles.convInsights}>
@@ -1833,10 +1428,11 @@ const Inbox = () => {
           </div>
 
           {/* Message View */}
-          <div style={styles.messageView}>
+          <div className="thread-pane">
             {selectedConv ? (
               <>
-                <div style={styles.messageHeader}>
+                <div className="thread-heading">
+                  <button type="button" className="back-to-list" onClick={() => setSelectedConv(null)}><ArrowLeft size={16} /> Discussions</button>
                   <div style={styles.messageHeaderRow}>
                     {/* Profile picture in header */}
                     {selectedConv.participants?.[0]?.profilePicUrl && (
@@ -1864,62 +1460,11 @@ const Inbox = () => {
                     <span style={styles.platformTag}>
                       {activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
                     </span>
-                    <select
-                      value={
-                        lookupBy(classifications, selectedConv) || DEFAULT_STAGE
-                      }
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) =>
-                        updateClassification(selectedConv.id, {
-                          classification: e.target.value,
-                        })
-                      }
-                      className="inbox-class-dropdown"
-                      style={{
-                        ...styles.classSelect,
-                        color:
-                          CLASSIFICATION_COLORS[
-                            lookupBy(classifications, selectedConv) || DEFAULT_STAGE
-                          ],
-                        borderColor:
-                          CLASSIFICATION_COLORS[
-                            lookupBy(classifications, selectedConv) || DEFAULT_STAGE
-                          ] + "55",
-                      }}
-                    >
-                      {STAGES.map((s) => (
-                        <option key={s.key} value={s.key}>{s.label}</option>
-                      ))}
-                    </select>
-                    {/* Typologie of the request, beside the stage: what
-                        the customer wants is recorded as early as the
-                        stage is, not hidden in the dossier panel */}
-                    <select
-                      value={lookupBy(dossiers, selectedConv)?.typologie || ""}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) =>
-                        updateClassification(selectedConv.id, {
-                          typologie: e.target.value,
-                        })
-                      }
-                      className="inbox-class-dropdown"
-                      title="Typologie de la demande"
-                      style={{
-                        ...styles.classSelect,
-                        maxWidth: 140,
-                        color: lookupBy(dossiers, selectedConv)?.typologie
-                          ? "var(--accent)"
-                          : "var(--text-muted)",
-                        borderColor: lookupBy(dossiers, selectedConv)?.typologie
-                          ? "var(--accent)"
-                          : "var(--border-primary)",
-                      }}
-                    >
-                      <option value="">Typologie ?</option>
-                      {TYPOLOGIES.map((t) => (
-                        <option key={t.key} value={t.key}>{t.label}</option>
-                      ))}
-                    </select>
+                  </div>
+                  <div className="thread-actions">
+                    <ThreadFields stage={lookupBy(classifications, selectedConv) || DEFAULT_STAGE}
+                      typology={lookupBy(dossiers, selectedConv)?.typologie}
+                      onChange={patch => updateClassification(selectedConv.id, patch).catch(() => {})} />
                     {/* Priority, when set (edited in the panel) */}
                     {lookupBy(dossiers, selectedConv)?.isPriority && (
                       <span style={styles.priorityChip} title="Dossier prioritaire">
@@ -1952,7 +1497,7 @@ const Inbox = () => {
                             })
                           }
                         >
-                          📅 {formatAppointment(lookupBy(appointments, selectedConv))}
+                          <CalendarDays size={13} /> {formatAppointment(lookupBy(appointments, selectedConv))}
                           {lookupBy(dossiers, selectedConv)?.appointmentPlace &&
                             ` · ${lookupBy(dossiers, selectedConv).appointmentPlace}`}
                         </button>
@@ -1969,7 +1514,7 @@ const Inbox = () => {
                           })
                         }
                       >
-                        📅 RDV
+                        <CalendarDays size={14} /> RDV
                       </button>
                     )}
                     <button
@@ -1978,10 +1523,10 @@ const Inbox = () => {
                         ...styles.rdvCancel,
                         ...(dossierOpen ? styles.dossierBtnOn : {}),
                       }}
-                      title="Dossier client : typologie, PAX, facture, priorité, RDV"
+                      aria-expanded={dossierOpen} title="Dossier client : typologie, PAX, facture, priorité, RDV"
                       onClick={() => setDossierOpen((v) => !v)}
                     >
-                      📁 Dossier
+                      <FolderOpen size={14} /> Dossier
                     </button>
                     <button
                       className="inbox-tab-btn"
@@ -1989,10 +1534,10 @@ const Inbox = () => {
                         ...styles.rdvCancel,
                         ...(templatesOpen ? styles.dossierBtnOn : {}),
                       }}
-                      title="Modèles de messages : réponses prêtes à insérer"
+                      aria-expanded={templatesOpen} title="Modèles de messages : réponses prêtes à insérer"
                       onClick={() => setTemplatesOpen((v) => !v)}
                     >
-                      📝 Modèles
+                      <BookOpen size={14} /> Modèles
                     </button>
                     {/* Lead maturity with its reason written out ("Chaud ·
                         À répondre — message reçu hier"). The motif / frein
@@ -2027,7 +1572,7 @@ const Inbox = () => {
                       <button
                         className="inbox-delete-btn"
                         style={styles.deleteConvBtn}
-                        title="Delete this conversation"
+                        title="Supprimer la discussion"
                         onClick={async () => {
                           if (
                             !window.confirm(
@@ -2046,7 +1591,7 @@ const Inbox = () => {
                               },
                             });
                             queryClient.setQueryData(
-                              ["conversations", activeTab],
+                              conversationKey(activeTab, user?._id),
                               (prev = []) =>
                                 (prev || []).filter(
                                   (c) => c.id !== selectedConv.id,
@@ -2106,6 +1651,8 @@ const Inbox = () => {
                 <div style={styles.threadRow}>
                 <div style={styles.threadMain}>
                 <div className="inbox-msg-scroll" style={styles.messageList}>
+                  <ThreadStatus conversation={selectedConv} platform={activeTab} failed={historyFailed}
+                    onRetry={() => handleSelectConv({ ...selectedConv, _historyAt: 0 })} />
                   {selectedConv._hasMoreMessages && activeTab !== "email" && (
                     <button
                       className="inbox-load-older"
@@ -2113,7 +1660,7 @@ const Inbox = () => {
                       onClick={loadOlderMessages}
                       disabled={loadingOlder}
                     >
-                      {loadingOlder ? "Loading…" : "↑ Load older messages"}
+                      {loadingOlder ? "Chargement…" : "Charger les messages précédents"}
                     </button>
                   )}
                   {selectedConv.messages?.map((msg, idx) => {
@@ -2134,8 +1681,7 @@ const Inbox = () => {
                     return (
                       <div
                         key={msg.id || idx}
-                        className="inbox-msg-bubble"
-                        style={{
+                                    style={{
                           ...(isEmail
                             ? styles.emailBubble
                             : styles.messageBubble),
@@ -2434,7 +1980,7 @@ const Inbox = () => {
                             <button
                               style={styles.attachChipRemove}
                               onClick={() => setPendingAttachment(null)}
-                              title="Remove attachment"
+                              title="Retirer le fichier"
                             >
                               ✕
                             </button>
@@ -2456,7 +2002,7 @@ const Inbox = () => {
                         <button
                           className="inbox-attach-btn"
                           style={styles.attachBtn}
-                          title="Attach a file"
+                          title="Joindre un fichier"
                           onClick={() => fileInputRef.current?.click()}
                           disabled={uploadingFile || !!pendingAttachment}
                         >
@@ -2473,7 +2019,7 @@ const Inbox = () => {
                             setReplyText(e.target.value);
                             fitComposer(e.target);
                           }}
-                          placeholder="Type a message…"
+                          aria-label="Message à envoyer" placeholder="Écrire un message…"
                           style={styles.replyInput}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" && !e.shiftKey) {
@@ -2484,7 +2030,7 @@ const Inbox = () => {
                         />
                         <button
                           className="inbox-send-action"
-                          onClick={sendReply}
+                          aria-label="Envoyer le message" onClick={sendReply}
                           disabled={
                             sending ||
                             uploadingFile ||
@@ -2492,7 +2038,7 @@ const Inbox = () => {
                           }
                           style={styles.sendBtn}
                         >
-                          {sending ? "···" : "➤"}
+                          {sending ? "…" : <Send size={16} />}
                         </button>
                       </div>
                     </div>
@@ -2516,15 +2062,7 @@ const Inbox = () => {
                 </div>
               </>
             ) : (
-              <div style={styles.noConv}>
-                <div style={styles.noConvInner}>
-                  <div style={styles.noConvGlyph}>◈</div>
-                  <p style={styles.noConvTitle}>Select a conversation</p>
-                  <p style={styles.noConvSub}>
-                    Choose from the sidebar to begin
-                  </p>
-                </div>
-              </div>
+              <EmptyThread />
             )}
           </div>
         </div>
@@ -2534,156 +2072,6 @@ const Inbox = () => {
 };
 
 const styles = {
-  container: {
-    margin: 0,
-    padding: 0,
-    fontFamily: "'Hanken Grotesk', sans-serif",
-    height: "100vh",
-    display: "flex",
-    flexDirection: "column",
-    background: "var(--gradient-bg)",
-    position: "relative",
-    overflow: "hidden",
-    transition: "background 0.3s ease",
-  },
-  accentLine: {
-    height: "3px",
-    background:
-      "linear-gradient(90deg, transparent, var(--accent), var(--accent-alt), var(--accent), transparent)",
-    backgroundSize: "200% auto",
-    animation: "accentShimmer 4s linear infinite",
-    flexShrink: 0,
-  },
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "16px 28px",
-    borderBottom: "1px solid var(--border-primary)",
-    backgroundColor: "var(--bg-nav)",
-    flexWrap: "wrap",
-    gap: "12px",
-    transition: "background-color 0.3s ease, border-color 0.3s ease",
-  },
-  headerLeft: {
-    display: "flex",
-    alignItems: "center",
-    gap: "16px",
-  },
-  title: {
-    margin: 0,
-    fontFamily: "'Fraunces', Georgia, serif",
-    fontSize: "22px",
-    fontWeight: 400,
-    color: "var(--text-primary)",
-    letterSpacing: "0.3px",
-  },
-  statusBadge: {
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
-    padding: "4px 12px",
-    borderRadius: "6px",
-    backgroundColor: "var(--bg-card)",
-    border: "1px solid var(--border-secondary)",
-    fontSize: "10px",
-    color: "var(--text-secondary)",
-    letterSpacing: "1.5px",
-    textTransform: "uppercase",
-    fontWeight: 700,
-  },
-  statusDot: {
-    width: "6px",
-    height: "6px",
-    borderRadius: "50%",
-    transition: "all 0.4s ease",
-  },
-  tabGroup: {
-    display: "flex",
-    gap: "3px",
-    backgroundColor: "var(--bg-card)",
-    borderRadius: "10px",
-    padding: "4px",
-    border: "1px solid var(--border-primary)",
-    transition: "background-color 0.3s ease, border-color 0.3s ease",
-  },
-  tab: {
-    padding: "7px 14px",
-    border: "none",
-    borderRadius: "7px",
-    backgroundColor: "transparent",
-    color: "var(--text-faint)",
-    cursor: "pointer",
-    fontSize: "12px",
-    fontWeight: 600,
-    fontFamily: "'Hanken Grotesk', sans-serif",
-    transition: "all 0.2s ease",
-    display: "flex",
-    alignItems: "center",
-    gap: "5px",
-    letterSpacing: "0.2px",
-  },
-  activeTab: {
-    backgroundColor: "var(--bg-hover)",
-    color: "var(--accent)",
-    fontWeight: 700,
-    boxShadow:
-      "0 2px 10px rgba(0,0,0,0.15), inset 0 1px 0 var(--accent-border)",
-  },
-  inboxLayout: {
-    display: "flex",
-    flex: "1 1 0%",
-    minHeight: 0,
-    overflow: "hidden",
-  },
-  convList: {
-    width: "370px",
-    minWidth: "310px",
-    borderRight: "1px solid var(--border-primary)",
-    display: "flex",
-    flexDirection: "column",
-    backgroundColor: "var(--bg-secondary)",
-    transition: "background-color 0.3s ease, border-color 0.3s ease",
-  },
-  convListHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "14px 20px",
-    borderBottom: "1px solid var(--border-primary)",
-  },
-  convListTitle: {
-    fontSize: "11px",
-    fontWeight: 700,
-    color: "var(--text-faint)",
-    textTransform: "uppercase",
-    letterSpacing: "2px",
-  },
-  refreshBtn: {
-    border: "none",
-    background: "transparent",
-    cursor: "pointer",
-    fontSize: "18px",
-    color: "var(--text-faint)",
-    borderRadius: "6px",
-    width: "30px",
-    height: "30px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    transition: "all 0.35s ease",
-    fontFamily: "'Hanken Grotesk', sans-serif",
-  },
-  classFilterBar: {
-    display: "flex",
-    gap: "4px",
-    padding: "10px 14px",
-    borderBottom: "1px solid var(--border-primary)",
-    flexWrap: "wrap",
-    overflowX: "hidden",
-    backgroundColor: "var(--bg-nav)",
-    transition: "background-color 0.3s ease",
-  },
   classFilterBtn: {
     padding: "4px 9px",
     border: "1px solid var(--border-primary)",
@@ -2749,21 +2137,6 @@ const styles = {
     color: "var(--text-primary)",
     fontWeight: 600,
   },
-  classSelect: {
-    padding: "2px 6px",
-    border: "1px solid var(--border-primary)",
-    borderRadius: "4px",
-    fontSize: "9px",
-    fontWeight: 700,
-    cursor: "pointer",
-    backgroundColor: "var(--bg-secondary)",
-    outline: "none",
-    flexShrink: 0,
-    maxWidth: "100px",
-    textTransform: "uppercase",
-    letterSpacing: "0.3px",
-    fontFamily: "'Hanken Grotesk', sans-serif",
-  },
   lastMsg: {
     margin: "3px 0",
     fontSize: "11px",
@@ -2816,34 +2189,6 @@ const styles = {
     whiteSpace: "nowrap",
     fontFamily: "'Space Grotesk', sans-serif",
   },
-  sortRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    padding: "4px 14px 8px",
-    minWidth: 0,
-  },
-  sortLabel: {
-    fontSize: "11px",
-    fontWeight: 700,
-    color: "var(--text-faint)",
-    whiteSpace: "nowrap",
-    fontFamily: "'Space Grotesk', sans-serif",
-  },
-  sortSelect: {
-    flex: 1,
-    minWidth: 0,
-    padding: "4px 8px",
-    border: "1px solid var(--border-primary)",
-    borderRadius: "6px",
-    fontSize: "11px",
-    fontWeight: 600,
-    color: "var(--text-primary)",
-    backgroundColor: "var(--bg-card)",
-    outline: "none",
-    cursor: "pointer",
-    fontFamily: "'Hanken Grotesk', sans-serif",
-  },
   qualifyBar: {
     display: "flex",
     alignItems: "center",
@@ -2887,20 +2232,6 @@ const styles = {
     fontWeight: 600,
     color: "var(--text-muted)",
     lineHeight: 1.4,
-  },
-  messageView: {
-    flex: 1,
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    background: "var(--gradient-msg)",
-    transition: "background 0.3s ease",
-  },
-  messageHeader: {
-    padding: "14px 24px",
-    borderBottom: "1px solid var(--border-primary)",
-    backgroundColor: "var(--bg-secondary)",
-    transition: "background-color 0.3s ease",
   },
   messageHeaderRow: {
     display: "flex",
@@ -3052,33 +2383,6 @@ const styles = {
     justifyContent: "center",
     fontFamily: "'Hanken Grotesk', sans-serif",
   },
-  noConv: {
-    flex: 1,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  noConvInner: {
-    textAlign: "center",
-  },
-  noConvGlyph: {
-    fontSize: "52px",
-    color: "var(--border-primary)",
-    marginBottom: "16px",
-    lineHeight: 1,
-  },
-  noConvTitle: {
-    color: "var(--text-faint)",
-    fontSize: "15px",
-    fontWeight: 600,
-    margin: "0 0 6px",
-    letterSpacing: "0.2px",
-  },
-  noConvSub: {
-    color: "var(--text-dim)",
-    fontSize: "12px",
-    margin: 0,
-  },
   loadingState: {
     padding: "48px 20px",
     textAlign: "center",
@@ -3090,20 +2394,6 @@ const styles = {
     textAlign: "center",
     color: "var(--text-faint)",
     fontSize: "13px",
-  },
-  unreadBadge: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "var(--danger)",
-    color: "#fff",
-    borderRadius: "4px",
-    minWidth: "16px",
-    height: "16px",
-    fontSize: "9px",
-    fontWeight: 700,
-    marginLeft: "5px",
-    padding: "0 4px",
   },
   // Provenance stamp — dashed border like a passport stamp: it certifies
   // which ad/post/story this customer arrived from.
@@ -3352,21 +2642,6 @@ const styles = {
     padding: "1px 7px",
     marginLeft: "6px",
     whiteSpace: "nowrap",
-  },
-  dispatchTabBadge: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "2px",
-    backgroundColor: "var(--accent)",
-    color: "#fff",
-    borderRadius: "4px",
-    minWidth: "16px",
-    height: "16px",
-    fontSize: "9px",
-    fontWeight: 700,
-    marginLeft: "5px",
-    padding: "0 4px",
   },
   lockBanner: {
     padding: "14px 20px",

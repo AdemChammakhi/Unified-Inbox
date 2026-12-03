@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useLayoutEffect, useState } from "react";
 
 const ThemeContext = createContext(null);
 
@@ -6,16 +6,25 @@ export const useTheme = () => useContext(ThemeContext);
 
 export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem("app-theme") || "dark";
+    try {
+      return localStorage.getItem("app-theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
   });
 
-  useEffect(() => {
-    localStorage.setItem("app-theme", theme);
+  useLayoutEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    try {
+      localStorage.setItem("app-theme", next);
+    } catch {
+      // The preference still applies to this tab when storage is unavailable.
+    }
   };
 
   return (

@@ -242,16 +242,16 @@ const Partners = () => {
 
   return (
     <DashboardLayout>
-      <div style={styles.head}>
+      <header className="page-heading">
         <div>
-          <h1 style={styles.title}>Agences & partenaires</h1>
-          <p style={styles.sub}>
+          <h1>Agences & partenaires</h1>
+          <p>
             {counts.agence} agence{counts.agence > 1 ? "s" : ""} MEDTOUR ·{" "}
             {counts.partenaire} partenaire{counts.partenaire > 1 ? "s" : ""} BtoB
             {gov ? ` · ${gov}` : " · toute la Tunisie"}
           </p>
         </div>
-        <div style={styles.headRight}>
+        <div className="heading-actions">
           <button className="inbox-tab-btn" style={styles.ghostBtn} onClick={load} title="Actualiser">
             <RefreshCw size={15} />
           </button>
@@ -276,7 +276,7 @@ const Partners = () => {
             </>
           )}
         </div>
-      </div>
+      </header>
 
       {notice && (
         <div style={notice.type === "ok" ? styles.ok : styles.err} role="status">
@@ -284,28 +284,28 @@ const Partners = () => {
         </div>
       )}
 
-      <div style={styles.filters}>
-        <div style={styles.searchWrap}>
+      <div className="library-tools">
+        <label className="record-search">
           <Search size={14} style={{ color: "var(--text-faint)" }} />
           <input
-            style={styles.search}
+            type="search" aria-label="Rechercher une agence ou un partenaire"
             placeholder="Rechercher une agence, un responsable, une ville, un numéro…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
-        </div>
-        <select style={styles.select} value={kind} onChange={(e) => setKind(e.target.value)}>
+        </label>
+        <label className="library-field">Type de fiche<select value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="">Tous les types</option>
           {KINDS.map((k) => (
             <option key={k.key} value={k.key}>{k.label}</option>
           ))}
-        </select>
-        <select style={styles.select} value={gov} onChange={(e) => setGov(e.target.value)}>
+        </select></label>
+        <label className="library-field">Gouvernorat<select value={gov} onChange={(e) => setGov(e.target.value)}>
           <option value="">Tous les gouvernorats</option>
           {governorates.map((g) => (
             <option key={g} value={g}>{g}</option>
           ))}
-        </select>
+        </select></label>
         {canEdit && (
           <label style={styles.check}>
             <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
@@ -384,13 +384,13 @@ const Partners = () => {
               <MapPin size={14} /> {g}
               <span style={styles.groupCount}>{rows.length}</span>
             </h2>
-            <div style={styles.grid}>
+            <div className="library-entries">
               {rows.map((p) => {
                 const km = kindMeta(p.kind);
                 return (
                   <article
                     key={p._id}
-                    style={{ ...styles.item, opacity: p.isActive ? 1 : 0.55 }}
+                    className="library-entry" style={{ opacity: p.isActive ? 1 : 0.65 }}
                   >
                     <div style={styles.itemHead}>
                       <span style={{ ...styles.kindChip, color: km.color, borderColor: km.color + "66", background: km.color + "1a" }}>

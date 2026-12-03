@@ -21,7 +21,7 @@ import {
   TYPOLOGY_LABELS,
 } from "../constants/pipeline";
 import { copyText } from "../constants/templates";
-import { RefreshCw, X, UserRound, Phone, Copy, Check, PhoneIncoming } from "lucide-react";
+import { Search, RefreshCw, X, UserRound, Phone, Copy, Check, PhoneIncoming } from "lucide-react";
 
 /**
  * PAX in a sheet cell: a small number field saved on Enter or when the
@@ -207,6 +207,14 @@ const COLUMNS = [
   { key: "lastMessage", label: "Dernier message", type: "text", width: 300 },
 ];
 
+const COLUMN_VIEWS = {
+  "Suivi commercial": ["name", "platform", "classification", "maturity", "rdvAt", "agent", "lastContact"],
+  "Coordonnées": ["name", "phone", "email", "source", "platform", "typologie", "pax"],
+  "Affectations": ["name", "agent", "dispatchedTo", "dispatchedBy", "messagesIn", "messagesOut", "lastMessage"],
+  "Toutes les colonnes": ["name", ...COLUMNS.filter(c => c.key !== "name").map(c => c.key)],
+};
+const COLUMNS_BY_KEY = Object.fromEntries(COLUMNS.map(c => [c.key, c]));
+
 // Built once: toLocaleString / localeCompare with a locale build a new
 // formatter or collator on every call, and sorting a few thousand rows calls
 // them tens of thousands of times.
@@ -294,6 +302,10 @@ const Leads = () => {
   const [truncated, setTruncated] = useState(false);
   const [range, setRange] = useState(30);
   const [filters, setFilters] = useState({});
+  const [view, setView] = useState("Suivi commercial");
+  const visibleColumns = COLUMN_VIEWS[view].map(key => COLUMNS_BY_KEY[key]);
+  const [search, setSearch] = useState("");
+  const searchTerm = useDeferredValue(search.trim().toLocaleLowerCase("fr"));
   const [sort, setSort] = useState({ key: "lastContact", dir: "desc" });
   // An agent only ever receives his own leads (the server cuts the sheet,
   // routes/leads.js scopedFor); admins and managers get everything and can
@@ -410,46 +422,11 @@ const Leads = () => {
   // React has time, instead of re-filtering every row on each keystroke.
   const deferredFilters = useDeferredValue(filters);
 
-  const filtered = useMemo(() => {
-    const active = Object.entries(deferredFilters)
-      .filter(([, v]) => v !== "" && v != null)
-      .map(([key, value]) => [
-        key,
-        value,
-        COLUMNS.find((c) => c.key === key),
-        String(value).toLowerCase(),
-      ]);
-    // By id; the name only stands in for a sheet built before ids were sent
-    let out = mine
-      ? rows.filter((row) =>
-          row.agentId ? row.agentId === myId : row.agent === myName,
-        )
-      : rows;
-    if (active.length > 0) {
-      out = out.filter((row) =>
-        active.every(([key, value, col, needle]) => {
-          if (col?.type === "select") {
-            const picked = selectText(row, key);
-            if (key === "frein" && value === FREIN_NONE) return !picked;
-            return picked === value;
-          }
-          const cell = cellText(row, key);
-          if (col?.type === "number") {
-            // "5" matches exactly; ">3" and "<3" compare
-            const raw = Number(row[key] ?? 0);
-            const v = String(value).trim();
-            if (v.startsWith(">")) return raw > Number(v.slice(1));
-            if (v.startsWith("<")) return raw < Number(v.slice(1));
-            return String(raw) === v;
-          }
-          return cell.toLowerCase().includes(needle);
-        }),
-      );
-    }
+  const sortedRows = useMemo(() => {
     const { key, dir } = sort;
     const mul = dir === "asc" ? 1 : -1;
-    const col = COLUMNS.find((c) => c.key === key);
-    return [...out].sort((a, b) => {
+    const col = COLUMNS_BY_KEY[key];
+    return [...rows].sort((a, b) => {
       if (key === "maturity") {
         // Ascending = hottest first (Chaud, Tiède, Froid, then the closed
         // dossiers Gagné and Perdu). Rows without a level stay last either
@@ -480,14 +457,60 @@ const Leads = () => {
       }
       return COLLATOR.compare(cellText(a, key), cellText(b, key)) * mul;
     });
-  }, [rows, deferredFilters, sort, mine, myId, myName]);
+  }, [rows, sort]);
+
+  const filtered = useMemo(() => {
+    const active = Object.entries(deferredFilters)
+      .filter(([, v]) => v !== "" && v != null)
+      .map(([key, value]) => [
+        key,
+        value,
+        COLUMNS_BY_KEY[key],
+        String(value).toLowerCase(),
+      ]);
+    // By id; the name only stands in for a sheet built before ids were sent
+    let out = mine
+      ? sortedRows.filter((row) =>
+          row.agentId ? row.agentId === myId : row.agent === myName,
+        )
+      : sortedRows;
+    if (searchTerm) {
+      const digits = searchTerm.replace(/[\s().+\-]/g, "");
+      out = out.filter(row =>
+        [row.name, row.email, row.phone].some(v => String(v || "").toLocaleLowerCase("fr").includes(searchTerm)) ||
+        (/^\d+$/.test(digits) && String(row.phone || "").replace(/\D/g, "").includes(digits))
+      );
+    }
+    if (active.length > 0) {
+      out = out.filter((row) =>
+        active.every(([key, value, col, needle]) => {
+          if (col?.type === "select") {
+            const picked = selectText(row, key);
+            if (key === "frein" && value === FREIN_NONE) return !picked;
+            return picked === value;
+          }
+          const cell = cellText(row, key);
+          if (col?.type === "number") {
+            // "5" matches exactly; ">3" and "<3" compare
+            const raw = Number(row[key] ?? 0);
+            const v = String(value).trim();
+            if (v.startsWith(">")) return raw > Number(v.slice(1));
+            if (v.startsWith("<")) return raw < Number(v.slice(1));
+            return String(raw) === v;
+          }
+          return cell.toLowerCase().includes(needle);
+        }),
+      );
+    }
+    return out;
+  }, [sortedRows, deferredFilters, searchTerm, mine, myId, myName]);
 
   // Each row holds several inputs (stage, typologie, PAX, motif, comment):
   // drawing thousands at once froze the page. Show the first PAGE_ROWS and
   // more on demand; back to the first page when the selection changes, but
   // not after an edit's silent reload.
   const [shown, setShown] = useState(PAGE_ROWS);
-  useEffect(() => setShown(PAGE_ROWS), [deferredFilters, sort, mine, range]);
+  useEffect(() => setShown(PAGE_ROWS), [deferredFilters, searchTerm, sort, mine, range]);
   const visible = useMemo(() => filtered.slice(0, shown), [filtered, shown]);
 
   // What the Excel / CSV buttons export: the rows on screen, in their
@@ -500,6 +523,7 @@ const Leads = () => {
         const shown = key === "frein" && value === FREIN_NONE ? "Non renseigné" : value;
         return `${col?.label || key} : ${shown}`;
       });
+    if (searchTerm) parts.unshift("Recherche : " + searchTerm);
     if (mine) parts.unshift("Mes leads");
     const sortCol = COLUMNS.find((c) => c.key === sort.key);
     if (sortCol) parts.push(`tri ${sortCol.label} ${sort.dir === "asc" ? "▲" : "▼"}`);
@@ -507,7 +531,7 @@ const Leads = () => {
       keys: filtered.map((r) => `${r.platform}:${r.customerId}`),
       note: parts.join(" · "),
     };
-  }, [filtered, deferredFilters, mine, sort]);
+  }, [filtered, deferredFilters, searchTerm, mine, sort]);
 
   const copyPhone = async (row) => {
     const ok = await copyText(row.phone);
@@ -730,21 +754,20 @@ const Leads = () => {
 
   return (
     <DashboardLayout noPadding>
-      <div style={styles.page}>
-        <div style={styles.accent} />
+      <div className="leads-workspace">
 
-        <div style={styles.header}>
+        <header className="page-heading">
           <div>
-            <h2 style={styles.title}>{ownOnly ? "Mes leads" : "Leads"}</h2>
-            <p style={styles.sub}>
+            <h1>{ownOnly ? "Mes prospects" : "Prospects"}</h1>
+            <p aria-live="polite">
               {loading
                 ? "Chargement…"
                 : `${filtered.length} prospect${filtered.length > 1 ? "s" : ""}` +
-                  (activeCount > 0 || mine ? ` sur ${rows.length}` : "") +
+                  (activeCount > 0 || mine || searchTerm ? ` sur ${rows.length}` : "") +
                   (ownOnly ? " dont vous êtes le commercial en charge" : "")}
             </p>
           </div>
-          <div style={styles.headerRight}>
+          <div className="heading-actions">
             {!ownOnly && (
               <button
                 className="support-btn"
@@ -791,22 +814,22 @@ const Leads = () => {
               <RefreshCw size={13} />
             </button>
             <button
-              className="support-btn"
-              style={{ ...styles.ghost, ...(callOpen ? styles.ghostOn : {}) }}
+              className="ui-button ui-primary"
+              aria-expanded={callOpen}
               onClick={() => {
                 setCallOpen((v) => !v);
                 setCallNotice(null);
               }}
               title="Enregistrer un prospect qui a appelé l’agence"
             >
-              <PhoneIncoming size={13} /> + Appel entrant
+              <PhoneIncoming size={15} /> Appel entrant
             </button>
             <ProspectExport range={range} view={exportView} />
           </div>
-        </div>
+        </header>
 
         {callOpen && (
-          <form onSubmit={saveCall} style={styles.callCard}>
+          <form className="lead-call-form" onSubmit={saveCall} style={styles.callCard}>
             <div style={styles.callTitle}>
               <PhoneIncoming size={14} /> Nouveau lead — appel entrant
             </div>
@@ -873,21 +896,37 @@ const Leads = () => {
           </div>
         )}
 
-        <div className="support-scroll" style={styles.tableWrap}>
-          <table style={styles.table}>
+        <div className="lead-toolbar">
+          <div className="view-switch" role="group" aria-label="Colonnes visibles">
+            {Object.keys(COLUMN_VIEWS).map(v => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{v}</button>)}
+          </div>
+          <label className="record-search"><Search size={16} /><input type="search" value={search} onChange={e => setSearch(e.target.value)}
+            aria-label="Rechercher un prospect" placeholder="Nom, téléphone ou e-mail" /></label>
+        </div>
+        {activeCount > 0 && <div className="lead-active-filters" aria-label="Filtres actifs">
+          {Object.entries(filters).filter(([, v]) => v !== "" && v != null).map(([key, v]) => (
+            <button type="button" key={key} onClick={() => setFilter(key, "")} title="Retirer ce filtre">
+              {COLUMNS_BY_KEY[key]?.label} · {v === FREIN_NONE ? "Non renseigné" : v}<X size={12} />
+            </button>
+          ))}
+        </div>}
+        <div className="lead-table-scroll support-scroll" tabIndex={0} role="region" aria-label="Fiche des prospects">
+          <table className="lead-table" style={styles.table}>
             <thead>
               <tr>
-                {COLUMNS.map((c) => (
+                {visibleColumns.map((c) => (
                   <th
                     key={c.key}
                     style={{ ...styles.th, minWidth: c.width }}
-                    onClick={() =>
+                    scope="col" aria-sort={sort.key === c.key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
+                  >
+                    <button type="button" className="table-sort" onClick={() =>
                       setSort((s) => ({
                         key: c.key,
                         dir: s.key === c.key && s.dir === "asc" ? "desc" : "asc",
                       }))
                     }
-                    title="Trier"
+                    aria-label={"Trier par " + c.label}
                   >
                     {c.label}
                     {sort.key === c.key && (
@@ -895,15 +934,17 @@ const Leads = () => {
                         {sort.dir === "asc" ? " ▲" : " ▼"}
                       </span>
                     )}
+                    </button>
                   </th>
                 ))}
               </tr>
               <tr>
-                {COLUMNS.map((c) => (
+                {visibleColumns.map((c) => (
                   <th key={c.key} style={styles.filterCell}>
                     {c.type === "select" ? (
                       <select
                         style={styles.filterInput}
+                        aria-label={"Filtrer par " + c.label}
                         value={filters[c.key] || ""}
                         onChange={(e) => setFilter(c.key, e.target.value)}
                       >
@@ -920,6 +961,7 @@ const Leads = () => {
                     ) : (
                       <input
                         style={styles.filterInput}
+                        aria-label={"Filtrer par " + c.label}
                         value={filters[c.key] || ""}
                         placeholder={
                           c.type === "number" ? "5, >3, <10" : "filtrer…"
@@ -934,13 +976,13 @@ const Leads = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={COLUMNS.length} style={styles.empty}>
+                  <td colSpan={visibleColumns.length} style={styles.empty}>
                     Chargement des prospects…
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={COLUMNS.length} style={styles.empty}>
+                  <td colSpan={visibleColumns.length} style={styles.empty}>
                     {rows.length === 0
                       ? ownOnly
                         ? "Aucun prospect ne vous est attribué sur cette période. Un prospect devient le vôtre dès que vous lui répondez depuis l’inbox."
@@ -957,7 +999,7 @@ const Leads = () => {
                         i % 2 ? "var(--bg-hover)" : "transparent",
                     }}
                   >
-                    {COLUMNS.map((c) => {
+                    {visibleColumns.map((c) => {
                       if (c.key === "platform") {
                         return (
                           <td key={c.key} style={styles.td}>
@@ -1247,7 +1289,7 @@ const Leads = () => {
               )}
               {!loading && filtered.length > shown && (
                 <tr>
-                  <td colSpan={COLUMNS.length} style={styles.empty}>
+                  <td colSpan={visibleColumns.length} style={styles.empty}>
                     {shown} prospects affichés sur {filtered.length}.{" "}
                     <button
                       className="support-btn"
@@ -1275,44 +1317,7 @@ const Leads = () => {
 };
 
 const styles = {
-  page: {
-    height: "100vh",
-    display: "flex",
-    flexDirection: "column",
-    background: "var(--gradient-bg)",
-    overflow: "hidden",
-    fontFamily: "'Hanken Grotesk', sans-serif",
-  },
-  accent: {
-    height: 3,
-    background:
-      "linear-gradient(90deg, transparent, var(--accent), var(--accent-alt), var(--accent), transparent)",
-    flexShrink: 0,
-  },
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    padding: "14px 26px",
-    borderBottom: "1px solid var(--border-primary)",
-    backgroundColor: "var(--bg-nav)",
-    flexWrap: "wrap",
-  },
   headerRight: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  title: {
-    margin: 0,
-    fontFamily: "'Fraunces', Georgia, serif",
-    fontSize: 22,
-    fontWeight: 500,
-    color: "var(--text-primary)",
-  },
-  sub: {
-    margin: "2px 0 0",
-    fontSize: 12,
-    color: "var(--text-faint)",
-    fontFamily: "'Space Grotesk', sans-serif",
-  },
   ghost: {
     display: "inline-flex",
     alignItems: "center",
