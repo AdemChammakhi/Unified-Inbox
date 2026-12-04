@@ -1,12 +1,19 @@
-# Rapports Power BI de MedTours
+# Rapports de l’agence MedTours
 
-Dans le CRM, ouvrez **Pilotage → Rapports Power BI** avec un compte d’administration ou de responsable. Choisissez **Activité commerciale** ou **Satisfaction client**. Le lien **Ouvrir dans Power BI** affiche le même rapport dans le service Microsoft. La consultation demande aussi un accès Microsoft au rapport privé.
+Dans le CRM, ouvrez **Rapports de l’agence**. Tout membre de l’équipe connecté au CRM peut consulter les indicateurs de l’agence avec sa session habituelle. Les responsables et les administrateurs disposent aussi de la répartition nominative des portefeuilles. Chaque commercial retrouve les rendez-vous de son propre agenda.
+
+- **Commercial** affiche les premiers contacts, les canaux, les étapes, les campagnes et, selon votre rôle, la charge de l’équipe. Les filtres portent sur la date du premier contact à Tunis et le canal.
+- **Opérations** regroupe les conversations en attente, les délais de réponse et les rendez-vous.
+- **Satisfaction client** présente les résultats de l’enquête, les produits, les motifs et le suivi après appel.
+- **Archives** reprend l’export commercial sur la période indiquée dans la vue.
+
+Les vues issues de l’activité du CRM sont relues chaque minute lorsque la page est ouverte. En tant que responsable ou administrateur, choisissez **Version Power BI** pour ouvrir le rapport Microsoft privé. Ce lecteur utilise le compte Microsoft auquel l’accès au rapport a été accordé. **Revenir au rapport CRM** retrouve les indicateurs dans la session du CRM.
 
 ## Lire et actualiser les rapports
 
 **Activité commerciale** présente l’acquisition, les horaires, les campagnes, le pipeline et l’attente sur la période indiquée dans les pages d’archive. Les pages **CRM · activité** et **CRM · réponses** utilisent les données du dernier rafraîchissement. Le premier contact est daté à l’heure de Tunis. Le délai d’attente part du dernier message entrant resté sans réponse. Les appels téléphoniques sont exclus des indicateurs de première réponse.
 
-**Satisfaction client** présente la couverture, les avis, les produits, les motifs d’insatisfaction et le suivi commercial. La couverture utilise tous les clients de la base. Le taux de satisfaction et la part des très satisfaits utilisent les clients ayant donné un avis. Le taux de refus utilise les clients joints. Les pages portant la mention **enquête de référence** conservent les chiffres publiés pour cette enquête.
+**Satisfaction client** utilise l’enquête téléphonique AGILISS importée depuis le classeur `MedTours_satisfaction_analysis.xlsx`. Les feuilles **By agent** et **KPIs** permettent de vérifier les effectifs. Le taux de satisfaction divise la somme des avis « Très satisfait » et « Satisfait » par le nombre d’avis exprimés, qui inclut aussi les avis « Insatisfait ». La couverture divise le nombre de clients joints par la taille de la base. Le taux de refus divise les refus par les clients joints. Une nouvelle enquête importée met à jour ces résultats. Les pages Power BI portant la mention **enquête de référence** conservent les chiffres publiés pour cette enquête.
 
 Les projets privés **Commercial.pbip** et **Satisfaction.pbip** s’ouvrent dans Power BI Desktop avec leurs dossiers adjacents `.Report` et `.SemanticModel`. Après ouverture, cliquez sur **Actualiser** pour remplir le modèle. Le paramètre **UtiliserFluxCRM** active le connecteur Web. Chaque projet indique son point d’accès HTTPS dans **UrlFluxCRM**. Dans les paramètres de la source, choisissez **De base**, le compte de lecture `powerbi` et son mot de passe de service.
 
@@ -22,4 +29,4 @@ Le script génère `server/data/powerbi/survey.json` et vérifie la concordance 
 
 En production, le workflow de déploiement transmet le secret d’environnement GitHub `MEDTOURS_POWERBI_CONFIG_B64` au programme `server/scripts/installPowerbiConfig.js`. Ce secret contient un objet JSON en UTF-8 encodé en base64, avec les clés `workspaceId`, `salesId`, `satisfactionId`, `tenantId` (facultatif), `feedHash` et `survey`. Le champ `survey` est l’objet agrégé produit par le script. Le champ `feedHash` est le SHA-256 hexadécimal de la chaîne UTF-8 `powerbi:<mot de passe aléatoire>`. Le mot de passe de lecture se configure dans les connexions Microsoft. Conservez-le dans le gestionnaire de secrets de l’agence pour une future rotation.
 
-Le programme installe la configuration par remplacement atomique dans le volume persistant du backend, à l’emplacement privé `server/uploads/.powerbi/config.json`. Le serveur bloque tout accès HTTP direct à ce dossier. Pour un autre déploiement, `POWERBI_CONFIG_FILE` permet de choisir un chemin privé distinct. Les variables de remplacement sont répertoriées dans `.env.example`.
+La clé facultative `commercialHistory` reçoit les agrégats de l’export commercial de référence pour la rubrique **Archives**. Le programme installe la configuration par remplacement atomique dans le volume persistant du backend, à l’emplacement privé `server/uploads/.powerbi/config.json`. Le serveur bloque tout accès HTTP direct à ce dossier. Pour un autre déploiement, `POWERBI_CONFIG_FILE` permet de choisir un chemin privé distinct. Les variables de remplacement sont répertoriées dans `.env.example`.

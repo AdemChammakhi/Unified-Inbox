@@ -19,6 +19,9 @@ async function install() {
       (data.tenantId && !validId(data.tenantId)) || !/^[0-9a-f]{64}$/.test(data.feedHash)) throw new Error();
   const surveyKeys = ["agents", "produits", "motifs", "flux", "priorites", "entonnoir"];
   if (!data.survey || !surveyKeys.every((key) => Array.isArray(data.survey[key]))) throw new Error();
+  const history = data.commercialHistory;
+  if (history && (!history.periode || !["plateformes", "etapes", "attente", "agents", "campagnes", "demandes", "quotidien"]
+    .every((key) => Array.isArray(history[key])))) throw new Error();
 
   const destination = configFile();
   await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });

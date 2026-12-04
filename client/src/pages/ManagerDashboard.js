@@ -11,7 +11,7 @@ import useConversationList, { conversationKey } from "../hooks/useConversationLi
 import useThreadHistory from "../hooks/useThreadHistory";
 import axios from "axios";
 import { io } from "socket.io-client";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChannelSelector, ConversationTools, EmptyThread, ThreadFields, ThreadStatus, conversationTime } from "../components/ConversationTools";
 import DashboardLayout from "../components/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
@@ -2055,11 +2055,12 @@ const ManagerDashboard = () => {
                   color: "var(--text-primary)",
                 }}
               >
-                Analytics Overview
+                Vue d’ensemble
               </h2>
               <div
                 style={{ display: "flex", alignItems: "center", gap: 10 }}
               >
+              <Link className="ui-button" to="/rapports">Rapports de l’agence</Link>
               <ProspectExport range={analyticsRange} />
               <div className="range-tabs">
                 {[1, 7, 30].map((r) => (
@@ -2068,7 +2069,7 @@ const ManagerDashboard = () => {
                     className={`range-tab${analyticsRange === r ? " active" : ""}`}
                     onClick={() => setAnalyticsRange(r)}
                   >
-                    {r === 1 ? "Today" : r === 7 ? "7 days" : "30 days"}
+                    {r === 1 ? "Aujourd’hui" : r + " jours"}
                   </button>
                 ))}
               </div>
@@ -2111,7 +2112,7 @@ const ManagerDashboard = () => {
                         style={{ color: "#E8833A" }}
                       />
                       <div className="analytics-card-label">
-                        Total ({analyticsRange}d)
+                        Total ({analyticsRange} j)
                       </div>
                     </div>
                     <div
@@ -2137,7 +2138,7 @@ const ManagerDashboard = () => {
                         style={{ color: "#5FBF8A" }}
                       />
                       <div className="analytics-card-label">
-                        Today
+                        Aujourd’hui
                       </div>
                     </div>
                     <div
@@ -2147,7 +2148,7 @@ const ManagerDashboard = () => {
                       {analytics?.todayCount ?? "—"}
                     </div>
                     <div className="analytics-card-sub">
-                      new today
+                      clients ayant écrit aujourd’hui
                     </div>
                   </div>
                   <div className="analytics-card">
@@ -2173,7 +2174,7 @@ const ManagerDashboard = () => {
                       {analytics?.weekCount ?? "—"}
                     </div>
                     <div className="analytics-card-sub">
-                      last 7 days
+                      7 derniers jours
                     </div>
                   </div>
                   <div className="analytics-card">

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Eye, EyeOff, Moon, Sun } from "lucide-react";
 import Brand from "../components/Brand";
 import { useAuth } from "../context/AuthContext";
@@ -9,13 +9,16 @@ export default function Login() {
   const { login, user, loading: authLoading } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const reportSearch = useLocation().state?.reportSearch;
+  const destination = (role) => typeof reportSearch === "string"
+    ? { pathname: "/rapports", search: reportSearch } : "/" + role;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (authLoading) return <main className="signin-page" aria-busy="true">Chargement…</main>;
-  if (user) return <Navigate to={`/${user.role}`} replace />;
+  if (user) return <Navigate to={destination(user.role)} replace />;
 
   async function submit(event) {
     event.preventDefault();
@@ -24,7 +27,7 @@ export default function Login() {
     setError("");
     try {
       const account = await login(email.trim(), password);
-      navigate(`/${account.role}`, { replace: true });
+      navigate(destination(account.role), { replace: true });
     } catch (err) {
       setError(err.response?.status === 401 ? "L’adresse e-mail ou le mot de passe est incorrect." :
         err.response?.data?.message || "Connexion impossible. Réessayez dans un instant.");

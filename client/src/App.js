@@ -60,7 +60,7 @@ function App() {
             />
 
             <Route path="/agenda" element={<ProtectedRoute><Agenda /></ProtectedRoute>} />
-            <Route path="/rapports" element={<ProtectedRoute allowedRoles={["admin", "manager"]}><Reports /></ProtectedRoute>} />
+            <Route path="/rapports" element={<ProtectedRoute allowedRoles={["admin", "manager", "marketing"]}><Reports /></ProtectedRoute>} />
 
             <Route
               path="/leads"

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
+import { Link } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout";
 import PlatformIcon from "../components/PlatformIcon";
 import { useAuth } from "../context/AuthContext";
@@ -58,6 +59,7 @@ const MarketingDashboard = () => {
       <div style={{ fontFamily: "'Hanken Grotesk', sans-serif" }}>
         <header className="page-heading">
           <div><h1>Tableau de bord</h1><p>Activité des canaux de communication.</p></div>
+          <Link className="ui-button" to="/rapports">Rapports de l’agence</Link>
           <div className="range-tabs">
             {[1, 7, 30].map((r) => (
               <button
@@ -65,7 +67,7 @@ const MarketingDashboard = () => {
                 className={`range-tab${range === r ? " active" : ""}`}
                 onClick={() => setRange(r)}
               >
-                {r === 1 ? "Today" : r === 7 ? "7 days" : "30 days"}
+                {r === 1 ? "Aujourd’hui" : r + " jours"}
               </button>
             ))}
           </div>
@@ -91,7 +93,7 @@ const MarketingDashboard = () => {
           <div className="analytics-grid">
             <div className="analytics-card">
               <div className="analytics-card-label">
-                Total ({range === 1 ? "Today" : range === 7 ? "7d" : "30d"})
+                Total ({range} j)
               </div>
               <div
                 className="analytics-card-value"
@@ -101,39 +103,39 @@ const MarketingDashboard = () => {
               </div>
               <div className="analytics-card-sub">
                 {range === 1
-                  ? "unique clients today"
-                  : `unique clients — last ${range} days`}
+                  ? "clients distincts aujourd’hui"
+                  : `clients distincts sur ${range} jours`}
               </div>
             </div>
             <div className="analytics-card">
-              <div className="analytics-card-label">Today</div>
+              <div className="analytics-card-label">Aujourd’hui</div>
               <div
                 className="analytics-card-value"
                 style={{ color: "#5FBF8A" }}
               >
                 {summary?.todayCount ?? "—"}
               </div>
-              <div className="analytics-card-sub">unique clients today</div>
+              <div className="analytics-card-sub">clients distincts aujourd’hui</div>
             </div>
             <div className="analytics-card">
-              <div className="analytics-card-label">This Week</div>
+              <div className="analytics-card-label">Cette semaine</div>
               <div
                 className="analytics-card-value"
                 style={{ color: "#5B9BD9" }}
               >
                 {summary?.weekCount ?? "—"}
               </div>
-              <div className="analytics-card-sub">last 7 days</div>
+              <div className="analytics-card-sub">7 derniers jours</div>
             </div>
             <div className="analytics-card">
-              <div className="analytics-card-label">Channels</div>
+              <div className="analytics-card-label">Canaux</div>
               <div
                 className="analytics-card-value"
                 style={{ color: "#E3A63C" }}
               >
                 {platformData.length}
               </div>
-              <div className="analytics-card-sub">active platforms</div>
+              <div className="analytics-card-sub">plateformes actives</div>
             </div>
           </div>
         )}

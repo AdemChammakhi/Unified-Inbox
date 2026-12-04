@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import axios from "axios";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
 import PlatformIcon from "../components/PlatformIcon";
@@ -207,7 +207,7 @@ const AdminDashboard = () => {
       <div style={styles.container}>
         <header className="page-heading"><div>
           <h1>Tableau de bord</h1><p>Activité commerciale et affectations de l’équipe.</p>
-        </div></header>
+        </div><Link className="ui-button" to="/rapports">Rapports de l’agence</Link></header>
 
         {/* ── Analytics Section ── */}
         <div style={{ marginBottom: 28 }}>
@@ -231,7 +231,7 @@ const AdminDashboard = () => {
                   className={`range-tab${analyticsRange === r ? " active" : ""}`}
                   onClick={() => setAnalyticsRange(r)}
                 >
-                  {r === 1 ? "Today" : r === 7 ? "7 days" : "30 days"}
+                  {r === 1 ? "Aujourd’hui" : r + " jours"}
                 </button>
               ))}
             </div>
@@ -258,7 +258,7 @@ const AdminDashboard = () => {
               <div className="analytics-grid">
                 <div className="analytics-card">
                   <div className="analytics-card-label">
-                    Total ({analyticsRange}d)
+                    Total ({analyticsRange} j)
                   </div>
                   <div
                     className="analytics-card-value"
@@ -269,24 +269,24 @@ const AdminDashboard = () => {
                   <div className="analytics-card-sub">conversations</div>
                 </div>
                 <div className="analytics-card">
-                  <div className="analytics-card-label">Today</div>
+                  <div className="analytics-card-label">Aujourd’hui</div>
                   <div
                     className="analytics-card-value"
                     style={{ color: "#5FBF8A" }}
                   >
                     {analytics?.todayCount ?? "—"}
                   </div>
-                  <div className="analytics-card-sub">new today</div>
+                  <div className="analytics-card-sub">clients ayant écrit aujourd’hui</div>
                 </div>
                 <div className="analytics-card">
-                  <div className="analytics-card-label">This Week</div>
+                  <div className="analytics-card-label">Cette semaine</div>
                   <div
                     className="analytics-card-value"
                     style={{ color: "#5B9BD9" }}
                   >
                     {analytics?.weekCount ?? "—"}
                   </div>
-                  <div className="analytics-card-sub">last 7 days</div>
+                  <div className="analytics-card-sub">7 derniers jours</div>
                 </div>
                 <div className="analytics-card">
                   <div className="analytics-card-label">Active Agents</div>

@@ -30,7 +30,7 @@ export default function DashboardLayout({ children, noPadding = false }) {
     ["Pilotage", [
       { to: manager ? "/manager?vue=analytics" : dashboard, label: "Tableau de bord", icon: ChartNoAxesColumn,
         active: pathname === dashboard && (!manager || currentView !== "chats") },
-      ...((manager || user.role === "admin") ? [{ to: "/rapports", label: "Rapports Power BI", icon: FileChartColumn }] : []),
+      { to: "/rapports", label: "Rapports de l’agence", icon: FileChartColumn },
       ...(user.role === "admin" ? [{ to: "/accounts", label: "Comptes équipe", icon: Users }] : []),
     ]],
     ["Ressources", [

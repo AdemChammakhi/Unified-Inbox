@@ -213,7 +213,7 @@ router.get("/appointments", protect, async (req, res) => {
             todayCount = COUNT(CASE WHEN ${upcomingFrom} AND ${beforeTomorrow} THEN 1 END),
             next7DaysCount = COUNT(CASE WHEN ${upcomingFrom} AND ${beforeWeek} THEN 1 END)
          FROM dbo.conversations c WHERE ${where}`, params),
-      db.query(
+      req.query.countsOnly === "1" ? { rows: [] } : db.query(
         `SELECT c.platform, c.external_id, c.participant_external_id, c.participant_name,
                 appointment_at = ${rdv}, u.first_name, u.last_name, extras_json = f.field_value
          FROM dbo.conversations c

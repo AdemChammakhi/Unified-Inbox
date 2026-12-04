@@ -6,7 +6,8 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { protect, authorize } = require("../middleware/auth");
 const { freinLabel } = require("../utils/leadFrein");
-const { buildProspectRows } = require("./exports");
+const prospectExport = require("./exports");
+const { salesDashboard, satisfactionDashboard, archiveDashboard, channels, dayInTunis } = require("../utils/reportDashboards");
 const { validId, privateSettings } = require("../config/powerbi");
 
 const router = express.Router();
@@ -19,8 +20,6 @@ async function readExtract(file) {
     throw error;
   }
 }
-const channels = { facebook: "Facebook", instagram: "Instagram", email: "E-mail", whatsapp: "WhatsApp", telephone: "Téléphone" };
-const dayInTunis = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Tunis", year: "numeric", month: "2-digit", day: "2-digit" });
 const hourInTunis = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Tunis", hour: "2-digit", hourCycle: "h23" });
 
 function reportLinks(reportId, env = process.env) {
@@ -85,7 +84,7 @@ let loading;
 async function readProspects() {
   if (latest && Date.now() - latest.timestamp < 60000) return latest.payload;
   if (!loading) {
-    loading = buildProspectRows({}).then((rows) => {
+    loading = prospectExport.buildProspectRows({}).then((rows) => {
       if (rows.truncated) throw new Error("L’export de prospects est incomplet.");
       const now = new Date();
       const payload = { actualiseLe: now.toISOString(), prospects: rows.map((row) => toProspect(row, now)) };
@@ -113,6 +112,34 @@ function salesPreview(history) {
     periode: history.periode,
   };
 }
+
+router.use("/dashboard", protect, authorize("admin", "manager", "marketing"), (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
+router.get("/dashboard/commercial", async (req, res, next) => {
+  const { periode = "tout", canal = "" } = req.query;
+  if (!["tout", "7", "30"].includes(periode) || (canal !== "" && (typeof canal !== "string" || !Object.hasOwn(channels, canal)))) {
+    return res.status(400).json({ message: "Période ou canal invalide." });
+  }
+  try {
+    res.json(salesDashboard(await readProspects(), periode === "tout" ? 0 : Number(periode), canal, req.user.role !== "marketing"));
+  } catch (error) { next(error); }
+});
+router.get("/dashboard/satisfaction", async (req, res, next) => {
+  try {
+    const data = (await privateSettings()).survey || await readExtract("survey.json");
+    if (!data) return res.status(503).json({ message: "Aucune enquête de satisfaction importée." });
+    res.json(satisfactionDashboard(data, req.user.role !== "marketing"));
+  } catch (error) { next(error); }
+});
+router.get("/dashboard/archives", async (_req, res, next) => {
+  try {
+    const data = (await privateSettings()).commercialHistory || await readExtract("commercial.json");
+    if (!data) return res.status(503).json({ message: "Aucun export commercial archivé." });
+    res.json(archiveDashboard(data));
+  } catch (error) { next(error); }
+});
 
 router.get("/reports", protect, authorize("admin", "manager"), async (req, res, next) => {
   try {
