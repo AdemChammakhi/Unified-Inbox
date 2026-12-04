@@ -91,7 +91,7 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Opener-Policy", req.path.startsWith("/api/") || req.path.startsWith("/uploads/") ? "same-origin" : "same-origin-allow-popups");
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   res.setHeader(
     "Permissions-Policy",
@@ -151,6 +151,7 @@ app.use(
 // feature was removed (decision D6) stay on the uploads volume and must never
 // be public. Mounted BEFORE the static handler.
 app.use("/uploads/dossiers", (req, res) => res.sendStatus(404));
+app.use("/uploads/.powerbi", (req, res) => res.sendStatus(404));
 
 // Uploaded media for outbound messages — must be publicly reachable because
 // Meta fetches media by URL (filenames are 128-bit random, so unguessable).
@@ -180,6 +181,7 @@ app.use("/api/locks", apiLimiter, require("./routes/locks"));
 app.use("/api/dispatch", apiLimiter, require("./routes/dispatch"));
 app.use("/api/conversations", apiLimiter, require("./routes/conversations"));
 app.use("/api/analytics", apiLimiter, require("./routes/analytics"));
+app.use("/api/powerbi", apiLimiter, require("./routes/powerbi"));
 app.use("/api/exports", exportLimiter, require("./routes/exports"));
 app.use("/api/leads", apiLimiter, require("./routes/leads"));
 app.use("/api/lead-insights", apiLimiter, require("./routes/leadInsights"));

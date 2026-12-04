@@ -2,7 +2,7 @@ import React from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
-const ProtectedRoute = ({ children, allowedRole }) => {
+const ProtectedRoute = ({ children, allowedRole, allowedRoles }) => {
   const { user, loading } = useAuth();
 
   if (loading)
@@ -10,7 +10,7 @@ const ProtectedRoute = ({ children, allowedRole }) => {
 
   if (!user) return <Navigate to="/login" replace />;
 
-  if (allowedRole && user.role !== allowedRole) {
+  if ((allowedRole && user.role !== allowedRole) || (allowedRoles && !allowedRoles.includes(user.role))) {
     // Redirect to correct dashboard
     return <Navigate to={`/${user.role}`} replace />;
   }

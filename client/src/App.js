@@ -21,6 +21,7 @@ const Leads = lazy(() => import("./pages/Leads"));
 const Accounts = lazy(() => import("./pages/Accounts"));
 const Partners = lazy(() => import("./pages/Partners"));
 const Templates = lazy(() => import("./pages/Templates"));
+const Reports = lazy(() => import("./pages/Reports"));
 
 const RootRedirect = () => {
   const { user, loading } = useAuth();
@@ -59,6 +60,7 @@ function App() {
             />
 
             <Route path="/agenda" element={<ProtectedRoute><Agenda /></ProtectedRoute>} />
+            <Route path="/rapports" element={<ProtectedRoute allowedRoles={["admin", "manager"]}><Reports /></ProtectedRoute>} />
 
             <Route
               path="/leads"

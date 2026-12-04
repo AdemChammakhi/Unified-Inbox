@@ -44,3 +44,11 @@ credentials.json
 token.json
 test-ig-token.js
 .claude/
+
+# Private MedTours reports, source extracts and Power BI Desktop caches
+/powerbi/*.pbip
+/powerbi/*.Report/
+/powerbi/*.SemanticModel/
+/powerbi/*.pbix
+/server/data/powerbi/
+**/.pbi/

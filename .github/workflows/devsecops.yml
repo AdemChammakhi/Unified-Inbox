@@ -326,6 +326,9 @@ jobs:
         cd /opt/unified-inbox
         docker compose -f docker-compose.prod.yml pull
         docker compose -f docker-compose.prod.yml up -d --remove-orphans
+        if [ -n "${MEDTOURS_POWERBI_CONFIG_B64:-}" ]; then
+          printf '%s' "$MEDTOURS_POWERBI_CONFIG_B64" | base64 -d | docker compose -f docker-compose.prod.yml exec -T backend node server/scripts/installPowerbiConfig.js
+        fi
         docker compose -f docker-compose.prod.yml ps
         # Wait for backend health
         for i in $(seq 1 30); do
@@ -349,7 +352,10 @@ jobs:
         id: deploy1
         continue-on-error: true
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          MEDTOURS_POWERBI_CONFIG_B64: ${{ secrets.MEDTOURS_POWERBI_CONFIG_B64 }}
         with:
+          envs: MEDTOURS_POWERBI_CONFIG_B64
           host: ${{ vars.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
@@ -369,7 +375,10 @@ jobs:
         id: deploy2
         if: steps.deploy1.outcome == 'failure'
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          MEDTOURS_POWERBI_CONFIG_B64: ${{ secrets.MEDTOURS_POWERBI_CONFIG_B64 }}
         with:
+          envs: MEDTOURS_POWERBI_CONFIG_B64
           host: ${{ vars.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}

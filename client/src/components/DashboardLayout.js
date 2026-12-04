@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   BookOpen, Building2, CalendarDays, ChartNoAxesColumn, ChevronsLeft,
-  ChevronsRight, ContactRound, Inbox, LifeBuoy, LogOut, Menu, Moon, Sun, Users, X,
+  ChevronsRight, ContactRound, FileChartColumn, Inbox, LifeBuoy, LogOut, Menu, Moon, Sun, Users, X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
@@ -30,6 +30,7 @@ export default function DashboardLayout({ children, noPadding = false }) {
     ["Pilotage", [
       { to: manager ? "/manager?vue=analytics" : dashboard, label: "Tableau de bord", icon: ChartNoAxesColumn,
         active: pathname === dashboard && (!manager || currentView !== "chats") },
+      ...((manager || user.role === "admin") ? [{ to: "/rapports", label: "Rapports Power BI", icon: FileChartColumn }] : []),
       ...(user.role === "admin" ? [{ to: "/accounts", label: "Comptes équipe", icon: Users }] : []),
     ]],
     ["Ressources", [
