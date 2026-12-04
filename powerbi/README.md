@@ -2,6 +2,10 @@
 
 Dans le CRM, ouvrez **Rapports de l’agence**. Tout membre de l’équipe connecté au CRM peut consulter les indicateurs de l’agence avec sa session habituelle. Les responsables et les administrateurs disposent aussi de la répartition nominative des portefeuilles. Chaque commercial retrouve les rendez-vous de son propre agenda.
 
+Le bouton **Tableau de bord** ouvre quatre pages. **Accueil** regroupe les cartes avec courbes de tendance, les taux, les canaux, les campagnes et l’entonnoir. **Prospects** détaille les étapes, les statuts et le temps mesuré. **Appels** analyse le journal de téléphonie. **Agents** rassemble les répartitions et le tableau de synthèse. Un commercial y retrouve son propre portefeuille. Les responsables et les administrateurs voient l’équipe. Le lecteur Power BI privé ouvre la page choisie dans le CRM.
+
+Les dates sont exprimées à Tunis. Pour les dossiers, la sélection porte sur la date de création. Un appel est compté à sa date d’appel et une durée à la sortie de l’étape. Le taux de gain rapporte les qualifications du groupe « Gagné » à l’ensemble des dossiers sélectionnés. Un appel entrant sans réponse ou occupé est manqué. Le taux de non-réponse compte le statut « Sans réponse » sur tous les appels. Les saisies manuelles sans chronométrage sont exclues de la moyenne. L’historique antérieur enregistre seulement la qualification. Les intervalles clos qui ne peuvent pas être rattachés à une étape unique figurent sous « Étape historique indéterminée ». Les changements d’étape des dossiers avec un contact identifié conservent désormais leurs bornes exactes.
+
 - **Commercial** affiche les premiers contacts, les canaux, les étapes, les campagnes et, selon votre rôle, la charge de l’équipe. Les filtres portent sur la date du premier contact à Tunis et le canal.
 - **Opérations** regroupe les conversations en attente, les délais de réponse et les rendez-vous.
 - **Satisfaction client** présente les résultats de l’enquête, les produits, les motifs et le suivi après appel.

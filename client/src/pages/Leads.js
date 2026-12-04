@@ -776,7 +776,7 @@ const Leads = () => {
                 title="Les prospects dont vous êtes le commercial en charge"
                 aria-pressed={mine}
               >
-                <UserRound size={13} /> Mes leads
+                <UserRound size={13} /> Mes prospects
               </button>
             )}
             {activeCount > 0 && (
@@ -831,7 +831,7 @@ const Leads = () => {
         {callOpen && (
           <form className="lead-call-form" onSubmit={saveCall} style={styles.callCard}>
             <div style={styles.callTitle}>
-              <PhoneIncoming size={14} /> Nouveau lead — appel entrant
+              <PhoneIncoming size={14} /> Nouveau prospect — appel entrant
             </div>
             <div style={styles.callGrid}>
               <label style={styles.callField}>

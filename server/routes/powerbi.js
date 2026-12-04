@@ -9,6 +9,8 @@ const { freinLabel } = require("../utils/leadFrein");
 const prospectExport = require("./exports");
 const { salesDashboard, satisfactionDashboard, archiveDashboard, channels, dayInTunis } = require("../utils/reportDashboards");
 const { validId, privateSettings } = require("../config/powerbi");
+const dashboardFacts = require("../db/dashboardFacts");
+const { kpiDashboard } = require("../utils/kpiDashboard");
 
 const router = express.Router();
 async function readExtract(file) {
@@ -117,6 +119,16 @@ router.use("/dashboard", protect, authorize("admin", "manager", "marketing"), (_
   res.set("Cache-Control", "private, no-store");
   next();
 });
+router.get("/dashboard/indicateurs", async (req, res, next) => {
+  const { page = "accueil", periode = "tout" } = req.query;
+  if (!["accueil", "prospects", "appels", "agents"].includes(page) || !["tout", "7", "30"].includes(periode)) {
+    return res.status(400).json({ message: "Page ou période invalide." });
+  }
+  try {
+    const personalId = req.user.role === "marketing" ? String(req.user._id ?? req.user.id) : null;
+    res.json(kpiDashboard(await dashboardFacts.readFacts(), page, periode === "tout" ? 0 : Number(periode), personalId));
+  } catch (error) { next(error); }
+});
 router.get("/dashboard/commercial", async (req, res, next) => {
   const { periode = "tout", canal = "" } = req.query;
   if (!["tout", "7", "30"].includes(periode) || (canal !== "" && (typeof canal !== "string" || !Object.hasOwn(channels, canal)))) {
@@ -158,7 +170,13 @@ router.get("/reports", protect, authorize("admin", "manager"), async (req, res, 
   } catch (error) { next(error); }
 });
 router.get("/prospects", feedAuth, async (req, res, next) => {
-  try { res.json(await readProspects()); } catch (error) { next(error); }
+  try {
+    if (req.query.vue === "indicateurs") {
+      res.set("Cache-Control", "private, no-store");
+      return res.json(await dashboardFacts.readFacts());
+    }
+    res.json(await readProspects());
+  } catch (error) { next(error); }
 });
 router.get("/satisfaction", feedAuth, async (req, res, next) => {
   try {

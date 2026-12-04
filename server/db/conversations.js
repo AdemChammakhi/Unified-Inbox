@@ -42,6 +42,7 @@ const { db, tx, at, lockKey, jsonList } = require("./sql");
 const { refs, stageOf, pairOf, typologyOf } = require("./reference");
 const { channelIdOf } = require("./channels");
 const contacts = require("./contacts");
+const { recordStage, timingKey } = require("./stageTiming");
 const { isStage, isTypology, DEFAULT_STAGE } = require("../constants/pipeline");
 
 const CALL_PLATFORM = contacts.CALL_PLATFORM; // "telephone"
@@ -294,6 +295,7 @@ async function ensureForCustomer({ platform, customerId, name, username, avatar,
          UPDATE dbo.contacts SET total_conversations = total_conversations + 1 WHERE contact_id = @contactId;`,
       { id, qual: d.qualificationId, contactId, ...at("created", created) },
     );
+    await recordStage(t, { id, contactId, next: DEFAULT_STAGE, observedAt: created });
     await registerPair(t, d.classificationId, d.qualificationId);
     return id;
   });
@@ -409,6 +411,7 @@ async function ensureForCall({ digits, name, phone, email, userId }) {
          UPDATE dbo.contacts SET total_conversations = total_conversations + 1 WHERE contact_id = @contactId;`,
         { id, qual: pair.qualificationId, userId: userId ? Number(userId) : null, contactId, ...at("now", now) },
       );
+      await recordStage(t, { id, contactId, next: "contact_etabli", observedAt: now });
       await registerPair(t, pair.classificationId, pair.qualificationId);
       row = { conversation_id: id };
       created = true;
@@ -418,10 +421,11 @@ async function ensureForCall({ digits, name, phone, email, userId }) {
       `INSERT dbo.call_log (channel_id, conversation_id, source_number, ring_group, destination_number, src_channel_ref,
                             dst_channel_ref, cost_center, call_status, duration_seconds, direction, is_answered_flag,
                             call_date, call_time, source_channel)
-       VALUES (@channelId, @id, @source, NULL, N'agence', @ref, NULL, NULL, N'ANSWERED', 0, N'inbound', 1,
+       VALUES (@channelId, @id, @source, NULL, N'agence', @ref, @recordedBy, NULL, N'ANSWERED', 0, N'inbound', 1,
                @now_date, @now_time, N'crm')`,
       {
         channelId, id: row.conversation_id, source: contacts.fit(phone, 30) || String(digits).slice(0, 30),
+        recordedBy: userId ? "CRM-USER/" + userId : null,
         // UX_call_log_natural is (call_date, call_time, src_channel_ref): two calls
         // recorded within the same second need distinct references
         ref: `CRM/${row.conversation_id}-${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
@@ -774,7 +778,9 @@ async function setDossier(conversationId, { stage, typologie, appointmentAt, pho
   const now = new Date();
   await tx(async (t) => {
     const current = await t.one(
-      `SELECT qualification_id, classification_id, contact_id FROM dbo.conversations WITH (UPDLOCK) WHERE conversation_id = @id`,
+      `SELECT qualification_id, classification_id, contact_id, classified_date,
+              created_at = dbo.fn_DateTimeCombine(created_date, created_time)
+       FROM dbo.conversations WITH (UPDLOCK) WHERE conversation_id = @id`,
       { id: conversationId },
     );
     if (!current) throw new Error("Conversation not found");
@@ -793,6 +799,9 @@ async function setDossier(conversationId, { stage, typologie, appointmentAt, pho
       params.cls = pair.classificationId;
       params.qual = pair.qualificationId;
       newQualification = pair.qualificationId;
+      const previous = stageOf(current.classification_id, current.qualification_id);
+      await recordStage(t, { id: conversationId, contactId: current.contact_id, previous, next: stage, observedAt: new Date(),
+        initialAt: !current.classified_date && previous === DEFAULT_STAGE ? current.created_at : null });
     }
     if (typologie !== undefined && (typologie === "" || isTypology(typologie))) {
       sets.push("motif_id = @motif");
@@ -886,8 +895,8 @@ async function softDelete(conversationId) {
          deleted_date = @now_date, deleted_time = @now_time, updated_date = @now_date, updated_time = @now_time
        WHERE conversation_id = @id;
        IF @contactId IS NOT NULL
-         DELETE dbo.contact_custom_fields WHERE contact_id = @contactId AND field_key = @key;`,
-      { id: conversationId, qual: d.qualificationId, cls: d.classificationId, motif: d.motifId, contactId: before.contact_id, key: DOSSIER_FIELD, ...at("now", new Date()) },
+         DELETE dbo.contact_custom_fields WHERE contact_id = @contactId AND field_key IN (@key, @timingKey);`,
+      { id: conversationId, qual: d.qualificationId, cls: d.classificationId, motif: d.motifId, contactId: before.contact_id, key: DOSSIER_FIELD, timingKey: timingKey(conversationId), ...at("now", new Date()) },
     );
     const touched =
       before.classification_id !== d.classificationId ||

@@ -20,6 +20,8 @@ export default function DashboardLayout({ children, noPadding = false }) {
   const manager = user?.role === "manager";
   const dashboard = "/" + user.role;
   const currentView = new URLSearchParams(search).get("vue") || "chats";
+  const report = new URLSearchParams(search).get("rapport") || "accueil";
+  const onKpi = pathname === "/rapports" && ["accueil","prospects","leads","appels","agents"].includes(report);
   const groups = [
     ["Relation client", [
       { to: manager ? "/manager?vue=chats" : "/inbox", label: "Conversations", icon: Inbox,
@@ -28,9 +30,10 @@ export default function DashboardLayout({ children, noPadding = false }) {
       { to: "/agenda", label: "Rendez-vous", icon: CalendarDays },
     ]],
     ["Pilotage", [
-      { to: manager ? "/manager?vue=analytics" : dashboard, label: "Tableau de bord", icon: ChartNoAxesColumn,
+      { to: "/rapports?rapport=accueil", label: "Tableau de bord", icon: ChartNoAxesColumn, active: onKpi },
+      { to: manager ? "/manager?vue=analytics" : dashboard, label: "Activité de l’équipe", icon: Users,
         active: pathname === dashboard && (!manager || currentView !== "chats") },
-      { to: "/rapports", label: "Rapports de l’agence", icon: FileChartColumn },
+      { to: "/rapports?rapport=commercial", label: "Rapports de l’agence", icon: FileChartColumn, active: pathname === "/rapports" && !onKpi },
       ...(user.role === "admin" ? [{ to: "/accounts", label: "Comptes équipe", icon: Users }] : []),
     ]],
     ["Ressources", [
