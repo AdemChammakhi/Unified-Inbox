@@ -2,6 +2,35 @@
 [data-theme="dark"] .reports-page { --report-ink: #79a4ba; }
 .report-page-head, .report-view-head, .report-private-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .report-page-head { margin: 0 0 1.05rem; }
+.report-head-actions, .kpi-export-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.kpi-export-actions { gap: 0; flex-wrap: nowrap; }
+.kpi-export .kpi-export-download { border-radius: 5px 0 0 5px; }
+.kpi-export .kpi-export-settings { border-radius: 0 5px 5px 0; margin-inline-start: -1px; padding-inline: .57rem; }
+.kpi-export-dialog { position: fixed; inset: 0; margin: auto; padding: 0; width: min(35rem,calc(100% - 1.5rem)); max-height: min(90dvh,52rem); background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-secondary); border-radius: 10px; box-shadow: 0 15px 55px #09243538; }
+.kpi-export-dialog::backdrop { background: #09243575; }
+.kpi-export-dialog form { display:flex; flex-direction:column; max-height:inherit; }
+.kpi-export-dialog header, .kpi-export-dialog footer { display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.9rem 1.1rem; flex:none; }
+.kpi-export-dialog header { border-bottom:1px solid var(--border-primary); }
+.kpi-export-dialog header h2 { font-size:1.25rem; }
+.kpi-export-dialog footer { border-top:1px solid var(--border-primary); flex-wrap:wrap; }
+.kpi-export-body { overflow:auto; padding:1rem 1.1rem; display:grid; gap:.85rem; }
+.kpi-export-heading, .kpi-export-shortcuts { display:flex; align-items:center; gap:.8rem; flex-wrap:wrap; }
+.kpi-export-heading { justify-content:space-between; }
+.kpi-export-heading h3 { font-size:1rem; }
+.kpi-export-heading span, .kpi-export-group summary span { font-size:.8rem; color:var(--text-secondary); font-variant-numeric:tabular-nums; }
+.kpi-export-shortcuts button { border:0; background:none; color:var(--accent-alt); padding:0; cursor:pointer; font-size:.82rem; text-decoration:underline; text-underline-offset:.18rem; }
+.kpi-export-groups { border:1px solid var(--border-secondary); border-radius:5px; }
+.kpi-export-group { display:grid; grid-template-columns:1.1rem 1fr; gap:.5rem; padding:.52rem .65rem; align-items:baseline; }
+.kpi-export-group + .kpi-export-group { border-top:1px solid var(--border-primary); }
+.kpi-export-group input, .kpi-export-check input { accent-color:var(--accent-alt); width:1rem; height:1rem; }
+.kpi-export-group summary, .kpi-export-names summary { cursor:pointer; font-size:.88rem; font-weight:600; }
+.kpi-export-group summary span { float:right; font-weight:400; }
+.kpi-export-items { display:grid; gap:.4rem; margin:.65rem 0 .15rem; }
+.kpi-export-items label, .kpi-export-check { display:flex; align-items:center; gap:.45rem; font-size:.86rem; }
+.kpi-export-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr)); gap:.75rem; }
+.kpi-export-fields label { display:grid; gap:.3rem; font-size:.82rem; font-weight:600; }
+.kpi-export-fields input, .kpi-export-fields select { width:100%; min-width:0; padding:.48rem; color:var(--text-primary); background:var(--field-bg); border:1px solid var(--field-border); border-radius:4px; font:inherit; font-weight:400; }
+.kpi-export-names[open] .kpi-export-fields { margin-top:.6rem; }
 .report-page-head h1 { font: 500 clamp(1.9rem,3vw,2.55rem)/1.12 var(--font-display); letter-spacing: -.035em; }
 .report-power-link, .report-text-link, .report-text-button { display: inline-flex; align-items: center; gap: .35rem; font-weight: 650; color: var(--accent-alt); text-decoration: none; }
 .report-power-link, .report-refresh { padding: .45rem .7rem; font-size: .85rem; border: 1px solid var(--border-secondary); border-radius: 5px; background: var(--bg-card); }

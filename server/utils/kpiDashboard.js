@@ -27,10 +27,9 @@ function matrix(rows, group, segment) {
   })).sort(descending) };
 }
 
-function calendar(rows, from, today) {
+function calendar(rows, from, today, monthly) {
   // Daily points for selected date windows, monthly points for the full history.
-  const monthly = !from;
-  const first = from || rows.reduce((day,r) => r.jour < day ? r.jour : day, today);
+  const first = monthly ? rows.reduce((day,r) => r.jour < day ? r.jour : day, today) : from;
   const cursor = new Date((monthly ? first.slice(0,7)+"-01" : first)+"T00:00:00Z");
   const buckets = new Map();
   while (cursor.toISOString().slice(0,10) <= today) {
@@ -42,10 +41,10 @@ function calendar(rows, from, today) {
   return buckets;
 }
 
-function evolution(rows, from, today, isCall) {
-  const series = calendar(rows, from, today);
+function evolution(rows, from, today, monthly, isCall) {
+  const series = calendar(rows, from, today, monthly);
   for (const r of rows) {
-    const point = series.get(r.jour.slice(0,from ? 10 : 7));
+    const point = series.get(r.jour.slice(0,monthly ? 7 : 10));
     if (!point) continue;
     point.n += r.n;
     if (isCall) {
@@ -85,9 +84,11 @@ function agentSummary(dossiers, appels) {
   return [...agents.values()].sort((a,b)=> b.appels-a.appels || b.prospects-a.prospects || a.label.localeCompare(b.label,"fr"));
 }
 
-function kpiDashboard(facts, page, days, personalId = null) {
-  const today = dayInTunis.format(new Date(facts.actualiseLe));
-  const from = days ? new Date(Date.parse(today)-(days-1)*86400000).toISOString().slice(0,10) : null;
+function kpiDashboard(facts, page, days, personalId = null, range = null) {
+  const snapshotDay = dayInTunis.format(new Date(facts.actualiseLe));
+  const today = range && range.to < snapshotDay ? range.to : snapshotDay;
+  const from = range ? range.from : days ? new Date(Date.parse(today)-(days-1)*86400000).toISOString().slice(0,10) : null;
+  const monthly = !from || (Date.parse(today) - Date.parse(from)) / 86400000 >= 366;
   const matches = r => r.jour && r.jour <= today && (!from || r.jour >= from);
   const meta = {actualiseLe:facts.actualiseLe, from, today};
   if (page === "agents") {
@@ -101,14 +102,14 @@ function kpiDashboard(facts, page, days, personalId = null) {
     return {...meta, n:total(calls), manques:amount(calls,"manque"), repondus:amount(calls,"repondu"),
       entrants:amount(calls,"entrant"), sansReponse:amount(calls,"sansReponse"), secondes:total(calls,"secondes"),
       chronometres:total(calls,"chronometres"), statuts:groups(calls,"statut"), canaux:groups(calls,"canal"),
-      evolution:evolution(calls,from,today,true)};
+      evolution:evolution(calls,from,today,monthly,true)};
   }
   const dossiers = facts.dossiers.filter(matches);
   const etapes = groups(dossiers,"etape").sort((a,b)=>(stageOrder.get(a.label)??100)-(stageOrder.get(b.label)??100));
   if (page === "prospects") {
-    const byDate = matrix(dossiers.map(r=>({...r,periode:r.jour.slice(0,from ? 10 : 7)})),"periode","plateforme");
+    const byDate = matrix(dossiers.map(r=>({...r,periode:r.jour.slice(0,monthly ? 7 : 10)})),"periode","plateforme");
     const byLabel = new Map(byDate.rows.map(r=>[r.label,r]));
-    const periods = calendar(dossiers,from,today);
+    const periods = calendar(dossiers,from,today,monthly);
     const terminal = amount(dossiers,"terminal");
     return {...meta, terminaux:[{label:"Terminaux",count:terminal},{label:"Non terminaux",count:total(dossiers)-terminal}],
       gagnes:groups(dossiers.filter(r=>r.gagne),"etape"), statuts:groups(dossiers,"statut"), etapes,
@@ -118,7 +119,7 @@ function kpiDashboard(facts, page, days, personalId = null) {
   const n = total(dossiers), repondus = amount(dossiers,"repondu");
   return {...meta,n,repondus,sansReponse:n-repondus,sansEtape:amount(dossiers,"sansEtape"),rdv:amount(dossiers,"rdv"),
     gagnes:amount(dossiers,"gagne"),campagnes:groups(dossiers,"campagne"),plateformes:groups(dossiers,"plateforme"),
-    etapes,evolution:evolution(dossiers,from,today,false)};
+    etapes,evolution:evolution(dossiers,from,today,monthly,false)};
 }
 
 module.exports = { kpiDashboard };

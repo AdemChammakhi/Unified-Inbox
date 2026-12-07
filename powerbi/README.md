@@ -21,6 +21,12 @@ Les vues issues de l’activité du CRM sont relues chaque minute lorsque la pag
 
 Les projets privés **Commercial.pbip** et **Satisfaction.pbip** s’ouvrent dans Power BI Desktop avec leurs dossiers adjacents `.Report` et `.SemanticModel`. Après ouverture, cliquez sur **Actualiser** pour remplir le modèle. Le paramètre **UtiliserFluxCRM** active le connecteur Web. Chaque projet indique son point d’accès HTTPS dans **UrlFluxCRM**. Dans les paramètres de la source, choisissez **De base**, le compte de lecture `powerbi` et son mot de passe de service.
 
+## Export CSV des indicateurs
+
+Dans Power BI, **Exporter en CSV** ouvre un tableau commun aux pages du rapport. Choisissez la rubrique, les indicateurs, le détail et, pour l’activité commerciale, la période. Dans le menu **…** du tableau **Données à exporter**, choisissez **Exporter les données**, **Données résumées** et le format **CSV**. La colonne **Unité** distingue les effectifs, pourcentages, heures et secondes.
+
+Dans Medbox, le bouton **Exporter en CSV** télécharge les indicateurs du rapport. La commande de personnalisation à sa droite permet de choisir les rubriques, les indicateurs, les dates, le séparateur et les points des mini-courbes. **Enregistrer mes choix** mémorise aussi le nom du fichier et le libellé du bouton pour ce compte dans ce navigateur. L’enquête AGILISS couvre l’intégralité de l’extrait importé. Les durées indisponibles donnent une cellule vide.
+
 ## Connexion au CRM
 
 Les modèles accèdent à `/api/powerbi/prospects` et `/api/powerbi/satisfaction`. Le premier fournit les champs de reporting par conversation. Le second fournit l’extrait agrégé de l’enquête. Pour préparer une nouvelle enquête avec la même structure, exécutez la commande suivante depuis la racine du projet, avec Python et `openpyxl` installés.

@@ -25,6 +25,7 @@
 "use strict";
 
 const express = require("express");
+const { csvCell } = require("../utils/csv");
 const router = express.Router();
 const ExcelJS = require("exceljs");
 const { db, at } = require("../db/sql");
@@ -624,34 +625,8 @@ function rowValues(r) {
   ];
 }
 
-/**
- * CSV for French Excel: UTF-8 BOM + semicolon separator.
- *
- * Cell values are neutralised against formula injection first. Prospect
- * names and message bodies are attacker-controlled — a customer can set
- * their Facebook name to `=cmd|'/c calc'!A0` or send it as a message — and
- * Excel executes a cell that starts with = + - @ (or a leading tab / CR).
- * The sheet is opened by our own staff, so this is a direct attack on them.
- * Prefixing with an apostrophe makes Excel treat the value as literal text.
- * (The .xlsx path needs no equivalent: ExcelJS writes these as typed string
- * cells, which Excel never evaluates.)
- */
-function csvSafe(value) {
-  const s = String(value ?? "");
-  if (!s) return s;
-  // Spreadsheets strip leading blanks BEFORE deciding a cell is a formula, so
-  // " =1+1" executes just like "=1+1". Probe the value with every kind of
-  // leading blank removed — \s already covers NBSP/vertical-tab/BOM, and the
-  // zero-width family is added explicitly since \s does not match it.
-  const probe = s.replace(/^[\s​-‍⁠]+/, "");
-  return /^[=+\-@]/.test(probe) || /^[\t\r]/.test(s) ? `'${s}` : s;
-}
-
 function toCsv(rows) {
-  const esc = (v) => {
-    const s = csvSafe(v);
-    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  const esc = value => csvCell(value);
   const lines = [HEADERS.map(esc).join(";")];
   for (const r of rows) lines.push(rowValues(r).map(esc).join(";"));
   if (rows.truncated) {

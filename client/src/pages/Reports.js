@@ -8,6 +8,7 @@ import { useAuth } from "../context/AuthContext";
 import { appointmentsUrl } from "../utils/appointments";
 import { AgendaView, ArchiveView, SalesView, SurveyView } from "./ReportViews";
 import KpiViews from "./KpiViews";
+import KpiExport from "../components/KpiExport";
 import "./Reports.css";
 
 const groups = [
@@ -113,7 +114,12 @@ export default function Reports() {
     : active.source==="satisfaction" ? "AGILISS · Enquête téléphonique importée" : "Export commercial archivé";
   return <DashboardLayout><div className="reports-page">
     <header className="report-page-head"><h1>Rapports de l’agence</h1>
-      {canOpenPowerBI && !privateMode && <Link className="report-power-link" to={destination(active,true)}>Version Power BI <ArrowUpRight size={15}/></Link>}
+      <div className="report-head-actions">
+        {(kpi || active.source==="satisfaction") && <KpiExport key={[user._id || user.id || user.email,user.role,active.source].join("/")}
+          user={user} page={active.id} survey={active.source==="satisfaction"} period={period}
+          requestOpen={params.get("export")==="csv"} clearRequest={()=>filter("export","")}/>}
+        {canOpenPowerBI && !privateMode && <Link className="report-power-link" to={destination(active,true)}>Version Power BI <ArrowUpRight size={15}/></Link>}
+      </div>
     </header>
     <nav className="report-sections" aria-label="Rubriques des rapports">{groups.map(g=>
       <Link key={g.title} to={destination(g.views[0])} aria-current={g===group ? "true" : undefined}><g.icon size={17} aria-hidden="true"/>{g.title}</Link>)}</nav>

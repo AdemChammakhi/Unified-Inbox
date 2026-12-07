@@ -11,6 +11,7 @@ const { salesDashboard, satisfactionDashboard, archiveDashboard, channels, dayIn
 const { validId, privateSettings } = require("../config/powerbi");
 const dashboardFacts = require("../db/dashboardFacts");
 const { kpiDashboard } = require("../utils/kpiDashboard");
+const { catalog, parseOptions, kpiCsv } = require("../utils/kpiCsv");
 
 const router = express.Router();
 async function readExtract(file) {
@@ -119,6 +120,33 @@ router.use("/dashboard", protect, authorize("admin", "manager", "marketing"), (_
   res.set("Cache-Control", "private, no-store");
   next();
 });
+async function surveyExtract() {
+  return (await privateSettings()).survey || readExtract("survey.json");
+}
+router.get("/dashboard/export/catalogue", (req,res) => {
+  res.json(catalog(req.user.role !== "marketing"));
+});
+router.post("/dashboard/export/csv", async (req,res,next) => {
+  const leadership = req.user.role !== "marketing";
+  let options;
+  try {
+    options = parseOptions(req.body, leadership);
+  } catch (error) {
+    return res.status(400).json({ message:error.message });
+  }
+  try {
+    const selected = [...options.items];
+    const needsSurvey = selected.some(id => id.startsWith("satisfaction."));
+    const [facts, survey] = await Promise.all([
+      selected.some(id => !id.startsWith("satisfaction.")) ? dashboardFacts.readFacts() : null,
+      needsSurvey ? surveyExtract() : null,
+    ]);
+    if (needsSurvey && !survey) return res.status(503).json({ message:"Aucune enquête de satisfaction importée." });
+    const personalId = leadership ? null : String(req.user._id ?? req.user.id);
+    const file = kpiCsv(options, facts, survey && satisfactionDashboard(survey, leadership), personalId);
+    res.attachment("indicateurs-medtours.csv").type("text/csv; charset=utf-8").send(file);
+  } catch (error) { next(error); }
+});
 router.get("/dashboard/indicateurs", async (req, res, next) => {
   const { page = "accueil", periode = "tout" } = req.query;
   if (!["accueil", "prospects", "appels", "agents"].includes(page) || !["tout", "7", "30"].includes(periode)) {
@@ -140,7 +168,7 @@ router.get("/dashboard/commercial", async (req, res, next) => {
 });
 router.get("/dashboard/satisfaction", async (req, res, next) => {
   try {
-    const data = (await privateSettings()).survey || await readExtract("survey.json");
+    const data = await surveyExtract();
     if (!data) return res.status(503).json({ message: "Aucune enquête de satisfaction importée." });
     res.json(satisfactionDashboard(data, req.user.role !== "marketing"));
   } catch (error) { next(error); }

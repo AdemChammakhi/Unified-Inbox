@@ -66,7 +66,7 @@ test("KPI dashboard requires an active CRM user and scopes named agents server-s
   t.after(()=>{if(old===undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET=old;});
   t.mock.method(factsDb,"readFacts",async()=>facts);
   t.mock.method(users,"findById",async role=>({_id:"1",role,isActive:role!=="disabled"}));
-  const app=express(); app.use("/api/powerbi",router);
+  const app=express(); app.use(express.json()); app.use("/api/powerbi",router);
   const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const get=(p,role)=>fetch("http://127.0.0.1:"+server.address().port+"/api/powerbi/"+p,{
@@ -81,4 +81,17 @@ test("KPI dashboard requires an active CRM user and scopes named agents server-s
   assert.doesNotMatch(await own.text(),/Agent B/);
   assert.match(await (await get("dashboard/indicateurs?page=agents","admin")).text(),/Agent B/);
   assert.doesNotMatch(await (await get("dashboard/indicateurs?page=accueil","marketing")).text(),/Agent B/);
+  const download=(items,role)=>fetch("http://127.0.0.1:"+server.address().port+"/api/powerbi/dashboard/export/csv",{
+    method:"POST",headers:{"Content-Type":"application/json",...(role && {Authorization:"Bearer "+jwt.sign({id:role},process.env.JWT_SECRET)})},
+    body:JSON.stringify({items})});
+  assert.equal((await download(["agents.synthese"])).status,401);
+  assert.equal((await download(["agents.synthese"],"disabled")).status,401);
+  assert.equal((await download(["satisfaction.equipe"],"marketing")).status,400);
+  const csv=await download(["agents.synthese"],"marketing");
+  assert.equal(csv.status,200);
+  assert.match(csv.headers.get("content-type"),/text\/csv/);
+  assert.match(csv.headers.get("content-disposition"),/attachment/);
+  assert.equal(csv.headers.get("cache-control"),"private, no-store");
+  assert.doesNotMatch(await csv.text(),/Agent B/);
+  assert.match(await (await download(["agents.synthese"],"admin")).text(),/Agent B/);
 });
