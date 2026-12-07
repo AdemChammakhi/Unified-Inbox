@@ -31,6 +31,7 @@ export default function KpiExport({ user, page, survey, period, requestOpen, cle
   const [open,setOpen] = useState(false);
   const [busy,setBusy] = useState(false);
   const locked = useRef(false);
+  const previousRequest = useRef(false);
   const [message,setMessage] = useState("");
   const dialog = useRef(null);
   const settingsButton = useRef(null);
@@ -55,10 +56,11 @@ export default function KpiExport({ user, page, survey, period, requestOpen, cle
     setOpen(true);
   }
   useEffect(() => {
-    if (requestOpen) {
+    if (requestOpen && !previousRequest.current) {
       setDraft(saved);
       setOpen(true);
     }
+    previousRequest.current = requestOpen;
   }, [requestOpen,saved]);
   useEffect(() => {
     if (open && !dialog.current.open) dialog.current.showModal();
