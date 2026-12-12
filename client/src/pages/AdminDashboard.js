@@ -8,6 +8,7 @@ import AdAttribution from "../components/AdAttribution";
 import { appointmentsUrl } from "../utils/appointments";
 import AppointmentsPanel from "../components/AppointmentsPanel";
 import ProspectExport from "../components/ProspectExport";
+import TablePager, { keepIfSame, usePagedRows } from "../components/TablePager";
 const AnalyticsCharts = React.lazy(() => import("../components/AnalyticsCharts"));
 
 const CHART_COLORS = ["#E8833A", "#5FBF8A", "#5B9BD9", "#E2685F", "#E3A63C"];
@@ -71,7 +72,7 @@ const AdminDashboard = () => {
       const res = await axios.get("/api/locks/all", {
         headers: { Authorization: `Bearer ${token}` },
       });
-      setLocks(res.data.locks || []);
+      setLocks((previous) => keepIfSame(previous, res.data.locks || []));
     } catch (error) {
       if (error.response?.status === 401) {
         logout();
@@ -107,7 +108,7 @@ const AdminDashboard = () => {
         params: { status: "open" },
         headers: { Authorization: `Bearer ${token}` },
       });
-      setDispatches(res.data?.items || []);
+      setDispatches((previous) => keepIfSame(previous, res.data?.items || []));
     } catch (error) {
       console.error("Failed to fetch dispatches:", error.message);
     }
@@ -180,6 +181,10 @@ const AdminDashboard = () => {
     if (!d.firstReplyAt) acc[key].waiting += 1;
     return acc;
   }, {});
+
+  // Thousands of rows arrive at once; the tables draw one page of them.
+  const dispatchPaging = usePagedRows(dispatches);
+  const lockPaging = usePagedRows(locks);
 
   const handleUnlock = async (conversationId, platform) => {
     if (
@@ -478,7 +483,7 @@ const AdminDashboard = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {dispatches.map((d, i) => (
+                  {dispatchPaging.pageRows.map((d, i) => (
                     <tr
                       key={d.id}
                       style={{
@@ -556,6 +561,7 @@ const AdminDashboard = () => {
               </table>
             </div>
           )}
+          <TablePager paging={dispatchPaging} label="Pages des dispatchs" />
         </div>
         <div style={styles.section}>
           <h2 style={styles.sectionTitle}>Affectations en cours</h2>
@@ -581,7 +587,7 @@ const AdminDashboard = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {locks.map((lock, i) => (
+                  {lockPaging.pageRows.map((lock, i) => (
                     <tr
                       key={lock.conversationId + lock.platform}
                       style={{
@@ -635,6 +641,7 @@ const AdminDashboard = () => {
               </table>
             </div>
           )}
+          <TablePager paging={lockPaging} label="Pages des affectations" />
         </div>
         {/* Account management moved to its own page (/accounts) so it is not
             buried under the analytics. */}
