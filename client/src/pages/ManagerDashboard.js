@@ -34,6 +34,7 @@ import AdAttribution from "../components/AdAttribution";
 import { appointmentsUrl } from "../utils/appointments";
 import AppointmentsPanel from "../components/AppointmentsPanel";
 import ProspectExport from "../components/ProspectExport";
+import TablePager, { keepIfSame, usePagedRows } from "../components/TablePager";
 import EmailBody from "../components/EmailBody";
 import MaturityChip, { AwaitingReplyBadge } from "../components/MaturityChip";
 import FreinSelector from "../components/FreinSelector";
@@ -842,7 +843,7 @@ const ManagerDashboard = () => {
       const res = await axios.get("/api/locks/all", {
         headers: { Authorization: `Bearer ${token}` },
       });
-      setAgentLocks(res.data.locks || []);
+      setAgentLocks((previous) => keepIfSame(previous, res.data.locks || []));
     } catch (error) {
       if (error.response?.status === 401) {
         logout();
@@ -864,6 +865,9 @@ const ManagerDashboard = () => {
       return () => clearInterval(interval);
     }
   }, [activeMainTab, fetchAgentLocks]);
+
+  // Thousands of locks arrive at once; the table draws one page of them.
+  const agentLockPaging = usePagedRows(agentLocks);
 
   const handleUnlock = async (conversationId, platform) => {
     if (
@@ -2487,7 +2491,7 @@ const ManagerDashboard = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {agentLocks.map((lock, i) => (
+                      {agentLockPaging.pageRows.map((lock, i) => (
                         <tr
                           key={lock.conversationId + lock.platform}
                           style={{
@@ -2669,6 +2673,7 @@ const ManagerDashboard = () => {
                   </table>
                 </div>
               )}
+              <TablePager paging={agentLockPaging} label="Pages des affectations" />
             </div>
           </div>
         )}
